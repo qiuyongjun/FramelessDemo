@@ -4,6 +4,10 @@
 
 int main(int argc, char *argv[])
 {
+    // Qt6 语义：部件 native 化会连坐同 parent 的兄弟部件（enforceNativeChildren）。
+    // 模态对话框构造早期调 winId() 会把主窗口的 centralWidget 也变成 WS_CHILD
+    // 原生窗口，模态结束后该窗口残留并截获鼠标路由，导致主窗口无法拖动/缩放。
+    QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     QApplication a(argc, argv);
 
     // 演示面板：交互式展示 FramelessHelper 各项能力。
