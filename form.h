@@ -1,13 +1,15 @@
-#ifndef FORM_H
+﻿#ifndef FORM_H
 #define FORM_H
 
-#include "FramelessBase/FramelessWidget.h"
+#include <QWidget>
+
+#include "FramelessBase/FramelessHelper.h"
 
 namespace Ui {
 class Form;
 }
 
-class Form : public FramelessWidget
+class Form : public QWidget
 {
     Q_OBJECT
 
@@ -15,8 +17,14 @@ public:
     explicit Form(QWidget *parent = nullptr);
     ~Form();
 
+protected:
+    bool nativeEvent(const QByteArray &eventType, void *message,
+                     FramelessHelper::NativeEventResult *result) override;
+    void showFullScreen();
+
 private:
     Ui::Form *ui;
+    FramelessHelper m_helper;
 };
 
 #endif // FORM_H

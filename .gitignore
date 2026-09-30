@@ -28,6 +28,8 @@ ui_*.h
 *.qmlc
 *.jsc
 Makefile*
+debug/
+release/
 *build-*
 *.qm
 *.prl
