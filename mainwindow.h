@@ -20,8 +20,9 @@ public:
 protected:
     bool nativeEvent(const QByteArray &eventType, void *message,
                      FramelessHelper::NativeEventResult *result) override;
-    // showFullScreen 非虚函数，用同名隐藏并在实现里显式调用基类版本。
-    void showFullScreen();
+    // 拦截点必须是 event()：Show/WinIdChange 不会派发给 changeEvent，
+    // 而原生窗口重建后需在 WinIdChange 时机重应用原生样式。
+    bool event(QEvent *event) override;
 
 private slots:
     void onAeroToggled(bool on);

@@ -1,5 +1,6 @@
 #include "FramelessHelper.h"
 
+#include <QEvent>
 #include <QWidget>
 
 #ifdef Q_OS_WIN
@@ -7,8 +8,32 @@
 #include <dwmapi.h>
 #include <windowsx.h>
 
-#pragma comment (lib, "Dwmapi.lib")
-#pragma comment (lib, "user32.lib")
+namespace {
+
+// AdjustWindowRectEx 不感知 DPI（按主显示器 DPI 计算），窗口在缩放不同的显示器上
+// 最大化时会与按窗口自身 DPI 的换算不一致。Win10 1607+ 提供 ForDpi 版本，但更早
+// 系统没有该导出符号，静态导入会导致程序无法加载，故按需动态解析，失败时回退。
+typedef BOOL (WINAPI *AdjustWindowRectExForDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+
+AdjustWindowRectExForDpiFn resolveAdjustWindowRectExForDpi()
+{
+    static AdjustWindowRectExForDpiFn fn = reinterpret_cast<AdjustWindowRectExForDpiFn>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi"));
+    return fn;
+}
+
+UINT dpiOfWindow(HWND hwnd)
+{
+    if (!hwnd)
+        return 0;
+
+    static GetDpiForWindowFn fn = reinterpret_cast<GetDpiForWindowFn>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    return fn ? fn(hwnd) : 0;
+}
+
+} // namespace
 #endif
 
 FramelessHelper::FramelessHelper(QWidget *owner) :
@@ -36,7 +61,12 @@ void FramelessHelper::setResizeBorderWidth(int width)
 
 void FramelessHelper::setTitleBar(QWidget *titleBar)
 {
+    if (m_titleBar.data() == titleBar)
+        return;
+
     m_titleBar = titleBar;
+    // 换标题栏后旧白名单失效：残留项可能把新标题栏上的交互控件判为可拖动区域。
+    m_dragWidgets.clear();
 }
 
 void FramelessHelper::addDragWidget(QWidget *widget)
@@ -111,6 +141,12 @@ void FramelessHelper::syncMaximizeButtonHint()
     if (!m_owner)
         return;
 
+    // setWindowFlags 对可见窗口会销毁并重建原生窗口（闪烁、丢失最大化等原生状态），
+    // 故只在窗口显示前同步 Qt 标志；显示后由 applyNativeStyle() 独占维护
+    // WS_MAXIMIZEBOX，效果一致且不触发重建。
+    if (m_owner->isVisible())
+        return;
+
     const bool enabled = m_resizable && m_aeroEnabled;
     Qt::WindowFlags flags = m_owner->windowFlags();
     Qt::WindowFlags updatedFlags = flags;
@@ -123,10 +159,7 @@ void FramelessHelper::syncMaximizeButtonHint()
     if (updatedFlags == flags)
         return;
 
-    const bool visible = m_owner->isVisible();
     m_owner->setWindowFlags(updatedFlags);
-    if (visible)
-        m_owner->setVisible(true);
 }
 
 void FramelessHelper::applyNativeStyle()
@@ -189,12 +222,22 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
     // 因此：最大化时只补边框（排除 WS_CAPTION，否则标题栏高度也被计入，
     // 顶部会垫出空白条）；非最大化/全屏时撤掉补偿。
     if (maximized && !m_owner->isFullScreen()) {
+        HWND hwnd = reinterpret_cast<HWND>(m_owner->winId());
+        // WM_DPICHANGED 已给出新 DPI 时直接用，否则查窗口所在显示器，
+        // 保证框架厚度（物理像素）与换算用的缩放因子处于同一 DPI 空间。
+        const UINT windowDpi = dpi > 0 ? dpi : dpiOfWindow(hwnd);
+
         RECT frame = {0, 0, 0, 0};
-        if (!AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW & ~WS_CAPTION, FALSE, 0))
+        const DWORD frameStyle = WS_OVERLAPPEDWINDOW & ~WS_CAPTION;
+        AdjustWindowRectExForDpiFn adjustForDpi = resolveAdjustWindowRectExForDpi();
+        const BOOL adjusted = (adjustForDpi && windowDpi > 0)
+                ? adjustForDpi(&frame, frameStyle, FALSE, 0, windowDpi)
+                : AdjustWindowRectEx(&frame, frameStyle, FALSE, 0);
+        if (!adjusted)
             return;
 
-        const qreal scale = dpi > 0
-                ? static_cast<qreal>(dpi) / 96.0
+        const qreal scale = windowDpi > 0
+                ? static_cast<qreal>(windowDpi) / 96.0
                 : qMax<qreal>(1.0, m_owner->devicePixelRatioF());
         const QMargins frames(
             qRound(qAbs(static_cast<qreal>(frame.left)) / scale),
@@ -343,22 +386,6 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         return false;
     }
 
-    case WM_GETMINMAXINFO: {
-        MINMAXINFO *info = reinterpret_cast<MINMAXINFO *>(msg->lParam);
-        HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO monitorInfo = {sizeof(MONITORINFO)};
-        if (info && monitor && GetMonitorInfo(monitor, &monitorInfo)) {
-            // 最大化尺寸约束到工作区：双击标题栏最大化时，系统会用此尺寸摆放窗口，
-            // 配合 NCCALCSIZE 清空非客户区，避免顶部多出框架白条、不覆盖任务栏。
-            // Aero 半屏对接由 WM_SIZING/WM_WINDOWPOSCHANGING 决定，不读 ptMaxSize，故不冲突。
-            info->ptMaxPosition.x = monitorInfo.rcWork.left - monitorInfo.rcMonitor.left;
-            info->ptMaxPosition.y = monitorInfo.rcWork.top - monitorInfo.rcMonitor.top;
-            info->ptMaxSize.x = monitorInfo.rcWork.right - monitorInfo.rcWork.left;
-            info->ptMaxSize.y = monitorInfo.rcWork.bottom - monitorInfo.rcWork.top;
-        }
-        return false;
-    }
-
     case WM_SIZE:
         if (msg->wParam == SIZE_MAXIMIZED)
             updateMaximizedMargins(true);
@@ -379,12 +406,32 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
 }
 #endif
 
-void FramelessHelper::prepareForFullScreen()
+void FramelessHelper::handleWindowStateChange()
 {
-    if (!m_owner)
+    if (!m_owner || !m_owner->isFullScreen())
         return;
 
+    // 全屏时客户区等于整屏，不能再叠加最大化补偿，否则内容被内缩。
     m_owner->setContentsMargins(m_margins);
     m_frames = QMargins();
     m_maximizedMarginsApplied = false;
+}
+
+void FramelessHelper::handleEvent(QEvent *event)
+{
+    if (!event)
+        return;
+
+    switch (event->type()) {
+    case QEvent::WindowStateChange:
+        handleWindowStateChange();
+        break;
+    case QEvent::WinIdChange:
+    case QEvent::Show:
+        // Qt 重建原生窗口后自定义样式位与 WS_MAXIMIZEBOX 会丢失，重新应用一次。
+        apply();
+        break;
+    default:
+        break;
+    }
 }

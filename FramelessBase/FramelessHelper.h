@@ -8,6 +8,7 @@
 #include <QRect>
 #include <QtGlobal>
 
+class QEvent;
 class QWidget;
 
 // 统一处理 Windows 无边框窗口的样式、命中测试和最大化边距。
@@ -30,6 +31,7 @@ public:
     void setResizeBorderWidth(int width);
 
     // 设置标题栏区域；标题栏上的交互控件默认不参与拖动。
+    // 更换标题栏会清空已登记的拖动控件（旧白名单对新标题栏无意义）。
     void setTitleBar(QWidget *titleBar);
 
     // 将指定控件及其子控件加入可拖动区域。
@@ -39,11 +41,13 @@ public:
     void setAeroEnabled(bool enabled);
     bool isAeroEnabled() const { return m_aeroEnabled; }
 
-    // 首次应用原生样式:在 owner 设置完 windowFlags 后调用一次。
-    // setter 内部会自动重应用,故仅在构造阶段需要显式调用。
+    // 应用原生样式；setResizable/setAeroEnabled 内部会自动重应用，
+    // 仅当未调用任何 setter 时才需要显式调用一次（须在 windowFlags 设置完成后）。
     void apply();
 
-    // 兼容 QWidget 的边界接口（最大化不再需要框架补偿，历史补偿自动清除）。
+    // 兼容 QWidget 的边界接口（内部会在自定义边距之外叠加最大化补偿）。
+    // 注意：helper 独占管理 owner 的 contentsMargins（基线取构造时快照），
+    // 勿绕过 helper 直接改窗口边距，否则最大化/还原时会被基线覆盖。
     void setContentsMargins(const QMargins &margins);
     void setContentsMargins(int left, int top, int right, int bottom);
     QMargins contentsMargins() const;
@@ -54,8 +58,12 @@ public:
     bool nativeEvent(const QByteArray &eventType, void *message,
                      NativeEventResult *result);
 
-    // 进入全屏前清除最大化状态下的布局补偿。
-    void prepareForFullScreen();
+    // 窗口状态变化（QEvent::WindowStateChange）时调用，进入全屏会清除最大化补偿。
+    void handleWindowStateChange();
+
+    // 窗口事件入口：WindowStateChange 清理全屏补偿；WinIdChange/Show 时重应用原生样式，
+    // 因为 Qt 重建原生窗口后自定义样式位会丢失。
+    void handleEvent(QEvent *event);
 
 private:
     Q_DISABLE_COPY(FramelessHelper)

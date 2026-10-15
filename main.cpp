@@ -1,5 +1,6 @@
 ﻿#include "mainwindow.h"
 #include "dialog.h"
+#include "form.h"
 #include <QApplication>
 
 int main(int argc, char *argv[])
@@ -20,6 +21,10 @@ int main(int argc, char *argv[])
     d.setAeroEnabled(false);
     d.setResizable(false);
     d.show();
+
+    // 第三个窗口：演示 QWidget 基类同样可通过 FramelessHelper 组合接入。
+    Form f;
+    f.show();
 
     return a.exec();
 }

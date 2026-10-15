@@ -1,15 +1,16 @@
 ﻿#include "demodialog.h"
 #include "ui_demodialog.h"
 
+#include <QEvent>
+
 DemoDialog::DemoDialog(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::DemoDialog),
     m_helper(this)
 {
-    setWindowFlags(windowFlags() | Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
     m_helper.setResizable(true);
     m_helper.setAeroEnabled(true);
-    m_helper.apply();
 
     ui->setupUi(this);
 
@@ -32,8 +33,8 @@ bool DemoDialog::nativeEvent(const QByteArray &eventType, void *message,
     return m_helper.nativeEvent(eventType, message, result);
 }
 
-void DemoDialog::showFullScreen()
+bool DemoDialog::event(QEvent *event)
 {
-    m_helper.prepareForFullScreen();
-    QDialog::showFullScreen();
+    m_helper.handleEvent(event);
+    return QDialog::event(event);
 }

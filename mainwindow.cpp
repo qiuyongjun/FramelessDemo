@@ -3,6 +3,7 @@
 #include "ui_mainwindow.h"
 
 #include <QDateTime>
+#include <QEvent>
 
 // QStringLiteral 依赖编译器把 u"中文" 直接编为 UTF-16，MSVC2015（cl 19.0）
 // 对 UTF-8 BOM 源码 + u"" 前缀有编码缺陷，会生成乱码码点；
@@ -21,7 +22,6 @@ MainWindow::MainWindow(QWidget *parent) :
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
     m_helper.setResizable(true);
     m_helper.setAeroEnabled(true);
-    m_helper.apply();
 
     ui->setupUi(this);
 
@@ -89,10 +89,10 @@ void MainWindow::onCloseClicked()
     close();
 }
 
-void MainWindow::showFullScreen()
+bool MainWindow::event(QEvent *event)
 {
-    m_helper.prepareForFullScreen();
-    QMainWindow::showFullScreen();
+    m_helper.handleEvent(event);
+    return QMainWindow::event(event);
 }
 
 void MainWindow::log(const QString &msg)
