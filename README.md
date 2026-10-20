@@ -19,12 +19,14 @@
 
 | 项目 | 要求 |
 |------|------|
-| 操作系统 | Windows 7+（DWM 阴影需开启 Aero） |
+| 操作系统 | Windows 7+（Qt 5）；Windows 10+（Qt 6）；DWM 阴影需开启 Aero |
 | Qt | 5.9 及以上，Qt 6 可用 |
 | 编译器 | MSVC（Qt 5：2015+，Qt 6：2019+）或 MinGW |
 | 链接库 | `dwmapi`、`user32`（`.pro` 已配置） |
 
 > 验证环境：Qt 5.9.8 与 Qt 6.9.3（MSVC 2022 x64，Release）。老版本 Windows 上缺失 `AdjustWindowRectExForDpi` / `GetDpiForWindow` 导出时，代码会动态解析并自动回退，不会导致程序无法加载。
+
+> Qt 5 接入方需在创建 `QApplication` 前设置 `Qt::AA_EnableHighDpiScaling`（Qt 6 默认启用），否则高 DPI 下控件不会按系统缩放渲染；本仓库 `main.cpp` 已处理。
 
 ## 构建与运行
 
@@ -52,7 +54,7 @@ class MyWindow : public QMainWindow
 public:
     MyWindow(QWidget *parent = nullptr) : QMainWindow(parent), m_helper(this)
     {
-        // 1. 设置无边框标志（须在应用原生样式之前）
+        // 1. 设置无边框标志（须在显示前完成，避免重建原生窗口）
         setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
         m_helper.setResizable(true);      // 可选：边缘缩放
         m_helper.setAeroEnabled(true);    // 可选：DWM 阴影
@@ -75,6 +77,8 @@ private:
     FramelessHelper m_helper;
 };
 ```
+
+Windows 下还需链接 `dwmapi` 与 `user32` 系统库（本仓库 `.pro` 已配置）。
 
 ## FramelessHelper API
 
@@ -124,7 +128,7 @@ FramelessDemo/
 
 ## 已知限制
 
-- 仅 Windows 平台有实际效果（非 Windows 下 helper 编译通过但不做任何事）；
+- 仅 Windows 平台有实际效果：非 Windows 下可正常编译，但原生样式、命中测试与最大化边距补偿不会生效；
 - 关闭 Aero（`setAeroEnabled(false)`）同时会失去系统阴影与最大化语义，属 Windows 原生样式约束；
 - 编码：源文件统一 UTF-8（MSVC 路径已配置 `/utf-8`，MinGW 已配置 `-finput-charset/-fexec-charset`）；MSVC 2015 下中文字面量建议经 `QString::fromUtf8` 构造，见 `mainwindow.cpp` 中的 `u8()` 辅助函数说明。
 
