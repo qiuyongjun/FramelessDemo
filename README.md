@@ -1,6 +1,6 @@
 # FramelessDemo
 
-基于 Qt 的 Windows 无边框窗口方案与演示程序。核心是一个**零依赖、组合式**的 `FramelessHelper`：不侵入窗口继承体系，几行代码即可让 `QMainWindow` / `QDialog` / `QWidget` 获得原生质感的无边框窗口——支持边缘拖拽缩放、DWM 阴影、标题栏拖动、最大化边距补偿与跨 DPI 显示器适配。
+基于 Qt 的 Windows 无边框窗口方案与演示程序。核心是一个**无第三方依赖、组合式**的 `FramelessHelper`（仅依赖 Qt 与 Windows 系统库）：不侵入窗口继承体系，几行代码即可让 `QMainWindow` / `QDialog` / `QWidget` 获得原生质感的无边框窗口——支持边缘拖拽缩放、DWM 阴影、标题栏拖动、最大化边距补偿与跨 DPI 显示器适配。
 
 由于方案保留了原生窗口样式位（`WS_THICKFRAME` / `WS_MAXIMIZEBOX`），系统级的 Aero Snap（拖到屏幕边缘分屏、`Win + 方向键`）同样可用。
 
@@ -13,7 +13,7 @@
 - **DPI 感知**：动态解析 `AdjustWindowRectExForDpi`，处理 `WM_DPICHANGED`，跨不同缩放率的显示器移动/最大化时边距正确
 - **原生窗口重建自愈**：Qt 重建原生窗口（`Show` / `WinIdChange`）后自动重应用样式位
 - **运行时切换不闪烁**：窗口显示后通过 `SetWindowLongPtr` 维护样式，避开 `setWindowFlags` 重建原生窗口的副作用
-- **兼容性**：Qt 5 / Qt 6，MSVC / MinGW 双编译器；`NativeEventResult` 类型按 Qt 版本自动适配
+- **兼容性**：Qt 5 / Qt 6；提供 MSVC 与 MinGW 编译配置（当前在 MSVC 下验证）；`NativeEventResult` 类型按 Qt 版本自动适配
 
 ## 环境要求
 
@@ -21,10 +21,10 @@
 |------|------|
 | 操作系统 | Windows 7+（DWM 阴影需开启 Aero） |
 | Qt | 5.9 及以上，Qt 6 可用 |
-| 编译器 | MSVC（2015+）或 MinGW |
+| 编译器 | MSVC（Qt 5：2015+，Qt 6：2019+）或 MinGW |
 | 链接库 | `dwmapi`、`user32`（`.pro` 已配置） |
 
-> 开发验证环境：Qt 5.9.9 + VS2015。老版本 Windows 上缺失 `AdjustWindowRectExForDpi` / `GetDpiForWindow` 导出时，代码会动态解析并自动回退，不会导致程序无法加载。
+> 验证环境：Qt 5.9.8 与 Qt 6.9.3（MSVC 2022 x64，Release）。老版本 Windows 上缺失 `AdjustWindowRectExForDpi` / `GetDpiForWindow` 导出时，代码会动态解析并自动回退，不会导致程序无法加载。
 
 ## 构建与运行
 
@@ -38,8 +38,8 @@ qmake FramelessDemo.pro
 | 窗口 | 基类 | 演示内容 |
 |------|------|----------|
 | 主窗口 | `QMainWindow` | 交互面板：Aero / 可缩放开关、缩放边距与内容边距调节、操作日志、弹出模态子对话框 |
-| 第二窗口 | `QDialog` | 静态组合：关闭阴影 + 禁止缩放 |
-| 第三窗口 | `QWidget` | 任意 `QWidget` 派生类均可接入 |
+| 第二窗口 | `QDialog` | 静态组合：关闭阴影 + 禁止缩放，标题栏可拖动、× 可关闭 |
+| 第三窗口 | `QWidget` | 任意 `QWidget` 派生类均可接入，标题栏与关闭按钮完整 |
 
 ## 快速上手
 
@@ -85,7 +85,7 @@ private:
 | `setTitleBar(QWidget*)` | 设置标题栏区域；标题栏上的交互控件默认不参与拖动。更换标题栏会清空已登记的拖动控件 |
 | `addDragWidget(QWidget*)` | 将控件及其子控件加入可拖动白名单 |
 | `setAeroEnabled(bool)` | 控制系统非客户区样式与 DWM 阴影 |
-| `apply()` | 应用原生样式；setter 内部会自动重应用，仅在未调用任何 setter 时需显式调用一次 |
+| `apply()` | 立即应用原生样式；通常无需手动调用，Show/WinIdChange 会自动应用，窗口尚未创建原生句柄时本次调用被跳过 |
 | `setContentsMargins(...)` | helper 托管的内容边距，最大化时自动叠加边框补偿 |
 | `nativeEvent(...)` | 处理平台原生消息，未处理的消息交回 `QWidget` 派发 |
 | `handleEvent(QEvent*)` | 窗口事件入口，处理状态变化与原生窗口重建 |
@@ -101,7 +101,9 @@ private:
 几个值得注意的工程细节（源码注释中有完整说明）：
 
 - 窗口**显示前**用 `setWindowFlags` 同步 Qt 标志，**显示后**改用 `SetWindowLongPtr` + `SetWindowPos(SWP_FRAMECHANGED)` 维护样式位，避免重建原生窗口导致闪烁与状态丢失；
+- 原生样式**延迟到 `Show` / `WinIdChange` 应用**：setter 在窗口没有原生句柄时只记录状态。判断“无句柄”必须用 `internalWinId()` 而非 `windowHandle()`——原生句柄销毁后 `QWindow` 可能仍然存在，此时调用 `winId()` 会重建句柄并再次触发 Qt6 的原生兄弟窗口连坐（父窗口的子部件被原生化后可能截获鼠标消息）；接入方因此无需设置 `AA_DontCreateNativeWidgetSiblings`；
 - `FramelessHelper` **独占管理**宿主窗口的 `contentsMargins`（基线取构造时快照），不要绕过 helper 直接改窗口边距；
+- `FramelessHelper` 不持有宿主窗口的所有权，生命周期不得晚于 owner；推荐作为窗口成员使用；
 - 拦截时机是 `event()` 而非 `changeEvent()`：`Show` / `WinIdChange` 不会派发给 `changeEvent`，但原生窗口重建后必须在这两个时机重应用样式位。
 
 ## 目录结构
@@ -116,7 +118,8 @@ FramelessDemo/
 ├── dialog.*                # 演示 2：静态配置窗口（QDialog）
 ├── form.*                  # 演示 3：QWidget 基类窗口
 ├── main.cpp
-└── FramelessDemo.pro
+├── FramelessDemo.pro
+└── LICENSE
 ```
 
 ## 已知限制
@@ -124,3 +127,7 @@ FramelessDemo/
 - 仅 Windows 平台有实际效果（非 Windows 下 helper 编译通过但不做任何事）；
 - 关闭 Aero（`setAeroEnabled(false)`）同时会失去系统阴影与最大化语义，属 Windows 原生样式约束；
 - 编码：源文件统一 UTF-8（MSVC 路径已配置 `/utf-8`，MinGW 已配置 `-finput-charset/-fexec-charset`）；MSVC 2015 下中文字面量建议经 `QString::fromUtf8` 构造，见 `mainwindow.cpp` 中的 `u8()` 辅助函数说明。
+
+## 许可证
+
+[MIT](LICENSE)

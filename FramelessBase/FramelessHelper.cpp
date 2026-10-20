@@ -168,7 +168,15 @@ void FramelessHelper::applyNativeStyle()
     if (!m_owner)
         return;
 
-    HWND hwnd = reinterpret_cast<HWND>(m_owner->winId());
+    // 不在 setter 中强制创建原生窗口：对带父窗口的对话框提前 winId() 会让 Qt6
+    // 把父窗口的兄弟部件原生化（enforceNativeChildren），模态关闭后残留并截获鼠标。
+    // 窗口首次创建时由 WinIdChange/Show 事件统一应用样式。
+    // 必须检查 internalWinId 而非 windowHandle：原生句柄销毁后 QWindow 可能仍然存在，
+    // 此时调用 winId() 会重建句柄并再次触发兄弟部件原生化。
+    if (!m_owner->internalWinId())
+        return;
+
+    HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
     if (!hwnd)
         return;
 

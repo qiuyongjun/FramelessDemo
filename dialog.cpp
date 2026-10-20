@@ -13,7 +13,10 @@ Dialog::Dialog(QWidget *parent) :
     m_helper.setAeroEnabled(true);
 
     ui->setupUi(this);
-    m_helper.setTitleBar(ui->label);
+    m_helper.setTitleBar(ui->titleBar);
+    m_helper.addDragWidget(ui->titleBarLabel);
+
+    connect(ui->btnClose, &QPushButton::clicked, this, &QWidget::close);
 }
 
 Dialog::~Dialog()

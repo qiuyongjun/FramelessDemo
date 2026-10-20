@@ -20,7 +20,7 @@ DEFINES += QT_DEPRECATED_WARNINGS
 # You can also select to disable deprecated APIs only up to a certain version of Qt.
 #DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
 
-CONFIG += c++17
+CONFIG += c++11
 
 # MSVC 默认按系统 ANSI 解析源文件，含中文注释/字符串的无 BOM 文件会报
 # C2447/C2001。统一强制以 UTF-8 解析源码与执行字符集，避免编码相关编译错误。

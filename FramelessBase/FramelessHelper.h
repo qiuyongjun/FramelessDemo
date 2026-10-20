@@ -12,6 +12,8 @@ class QEvent;
 class QWidget;
 
 // 统一处理 Windows 无边框窗口的样式、命中测试和最大化边距。
+// 原生样式在窗口首次创建（Show/WinIdChange）时应用，setter 不会强制创建原生窗口。
+// 生命周期约定：owner 必须晚于 helper 销毁，推荐将 helper 作为 owner 的成员。
 class FramelessHelper final
 {
 public:
@@ -41,8 +43,8 @@ public:
     void setAeroEnabled(bool enabled);
     bool isAeroEnabled() const { return m_aeroEnabled; }
 
-    // 应用原生样式；setResizable/setAeroEnabled 内部会自动重应用，
-    // 仅当未调用任何 setter 时才需要显式调用一次（须在 windowFlags 设置完成后）。
+    // 立即应用原生样式。通常无需手动调用：Show/WinIdChange 会自动应用，
+    // setter 在原生窗口已存在时也会即时重应用；窗口尚无原生句柄时本次调用被跳过。
     void apply();
 
     // 兼容 QWidget 的边界接口（内部会在自定义边距之外叠加最大化补偿）。

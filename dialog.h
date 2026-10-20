@@ -17,7 +17,8 @@ public:
     explicit Dialog(QWidget *parent = nullptr);
     ~Dialog();
 
-    // 供外部在 show 前调整窗口行为，转发给 helper 并即时重应用原生样式。
+    // 供外部在 show 前调整窗口行为：转发给 helper 并记录状态，
+    // 原生句柄已存在时立即重应用，否则在首次显示时应用。
     void setAeroEnabled(bool enabled);
     void setResizable(bool resizable);
 

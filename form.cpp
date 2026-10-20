@@ -13,7 +13,10 @@ Form::Form(QWidget *parent) :
     m_helper.setResizable(true);
 
     ui->setupUi(this);
-    m_helper.setTitleBar(ui->label);
+    m_helper.setTitleBar(ui->titleBar);
+    m_helper.addDragWidget(ui->titleBarLabel);
+
+    connect(ui->btnClose, &QPushButton::clicked, this, &QWidget::close);
 }
 
 Form::~Form()
