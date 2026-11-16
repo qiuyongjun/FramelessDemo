@@ -29,6 +29,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // 使按钮能正常接收点击（加入 dragWidget 会被判为 HTCAPTION 而吃掉点击）。
     m_helper.setTitleBar(ui->titleBar);
     m_helper.addDragWidget(ui->titleBarLabel);
+    // 最大化按钮作为 HTMAXBUTTON 的命中目标：Win11 悬停时系统弹出贴靠布局，
+    // 点击由 helper 转成 click()，因此这里仍照常连接 clicked。
+    m_helper.setMaximizeButton(ui->btnMax);
 
     // 控件初值与 helper 默认状态对齐，避免界面与实际状态不一致。
     ui->chkAero->setChecked(true);
@@ -43,8 +46,11 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->spnMargin, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &MainWindow::onMarginChanged);
     connect(ui->btnPopup, &QPushButton::clicked, this, &MainWindow::onPopupClicked);
+    connect(ui->btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
+    connect(ui->btnMax, &QPushButton::clicked, this, &MainWindow::toggleMaximized);
     connect(ui->btnClose, &QPushButton::clicked, this, &MainWindow::onCloseClicked);
 
+    updateMaximizeButtonState();
     log(u8("就绪：拖动顶部深色标题栏可移动窗口，点 × 关闭。"));
 }
 
@@ -89,10 +95,29 @@ void MainWindow::onCloseClicked()
     close();
 }
 
+void MainWindow::toggleMaximized()
+{
+    // 交给 helper：内部走系统语义，与双击标题栏的行为保持一致。
+    m_helper.toggleMaximized();
+}
+
+void MainWindow::updateMaximizeButtonState()
+{
+    // 用文本字形而非图标资源：演示工程不引入 qrc，避免额外依赖。
+    const bool maximized = isMaximized();
+    ui->btnMax->setText(maximized ? u8("▣") : u8("□"));
+    ui->btnMax->setToolTip(maximized ? u8("还原") : u8("最大化"));
+}
+
 bool MainWindow::event(QEvent *event)
 {
+    // 先取类型再交给基类：基类处理过程中事件对象可能失效，事后再读类型不安全。
+    const bool stateChanged = (event->type() == QEvent::WindowStateChange);
     m_helper.handleEvent(event);
-    return QMainWindow::event(event);
+    const bool handled = QMainWindow::event(event);
+    if (stateChanged)
+        updateMaximizeButtonState();
+    return handled;
 }
 
 void MainWindow::log(const QString &msg)

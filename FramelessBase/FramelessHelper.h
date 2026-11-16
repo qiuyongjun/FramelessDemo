@@ -39,6 +39,18 @@ public:
     // 将指定控件及其子控件加入可拖动区域。
     void addDragWidget(QWidget *widget);
 
+    // 设置最大化/还原按钮：命中该控件时返回 HTMAXBUTTON，从而获得 Win11 的
+    // 贴靠布局（悬停弹出的 Snap Layouts）与系统级按钮语义。
+    // 由于系统不再把该区域当作客户区，Qt 收不到鼠标事件，helper 会代为处理：
+    // 按下/松开发给控件的 setDown()，悬停合成 Enter/Leave，松开时调用 click()
+    // （控件非 QAbstractButton 时直接切换窗口最大化状态）。传入 nullptr 取消。
+    void setMaximizeButton(QWidget *button);
+
+    // 在最大化与还原之间切换。Windows 上走系统语义（WM_SYSCOMMAND），与双击
+    // 标题栏完全一致；Qt 对无边框窗口的 showMaximized() 只把几何设为工作区而不置
+    // WS_MAXIMIZE，会丢失 Win+Down 还原与贴靠判定，故不采用。
+    void toggleMaximized();
+
     // 控制系统非客户区和 DWM 阴影。
     void setAeroEnabled(bool enabled);
     bool isAeroEnabled() const { return m_aeroEnabled; }
@@ -79,18 +91,25 @@ private:
     void updateMaximizedMargins(bool maximized, unsigned int dpi = 0);
     bool isDragWidget(QWidget *widget) const;
 
+    // 最大化按钮相关：命中判定与悬停合成。
+    bool isMaximizeButtonPoint(const QPoint &globalPos) const;
+    void updateMaximizeButtonHover(bool inside);
+    void releaseMaximizeButton();
+
 #ifdef Q_OS_WIN
     bool handleWindowsMessage(void *message, NativeEventResult *result);
 #endif
 
     QWidget *m_owner;
     QPointer<QWidget> m_titleBar;
+    QPointer<QWidget> m_maximizeButton;
     QList<QPointer<QWidget> > m_dragWidgets;
     int m_borderWidth;
     bool m_resizable;
     bool m_aeroEnabled;
     bool m_maximizedMarginsApplied;
     bool m_marginsCaptured;
+    bool m_maximizeHovered;
     QMargins m_margins;
     QMargins m_frames;
 };

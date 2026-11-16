@@ -1,6 +1,8 @@
 #include "FramelessHelper.h"
 
+#include <QAbstractButton>
 #include <QEvent>
+#include <QTimer>
 #include <QWidget>
 
 #ifdef Q_OS_WIN
@@ -42,6 +44,15 @@ UINT dpiOfWindow(HWND hwnd)
     return fn ? fn(hwnd) : 0;
 }
 
+// 命中类消息的 lParam 是物理像素，而 Qt 的几何与 mapFromGlobal 使用设备无关
+// （逻辑）像素，所有命中判断前统一在此换算，避免两套坐标系混用。
+QPoint qtGlobalPos(QWidget *owner, LPARAM lParam)
+{
+    const qreal dpr = owner->devicePixelRatioF();
+    return QPoint(qRound(GET_X_LPARAM(lParam) / dpr),
+                  qRound(GET_Y_LPARAM(lParam) / dpr));
+}
+
 } // namespace
 #endif
 
@@ -52,6 +63,7 @@ FramelessHelper::FramelessHelper(QWidget *owner) :
     m_aeroEnabled(true),
     m_maximizedMarginsApplied(false),
     m_marginsCaptured(false),
+    m_maximizeHovered(false),
     m_frames()
 {
     // nativeEvent 的命中测试直接解引用 owner，nullptr 会在运行期崩溃，提前断言。
@@ -90,6 +102,16 @@ void FramelessHelper::addDragWidget(QWidget *widget)
             return;
     }
     m_dragWidgets.append(QPointer<QWidget>(widget));
+}
+
+void FramelessHelper::setMaximizeButton(QWidget *button)
+{
+    if (m_maximizeButton.data() == button)
+        return;
+
+    // 换按钮时清掉旧按钮上的悬停态，避免残留高亮。
+    updateMaximizeButtonHover(false);
+    m_maximizeButton = button;
 }
 
 void FramelessHelper::setAeroEnabled(bool enabled)
@@ -319,6 +341,72 @@ bool FramelessHelper::isDragWidget(QWidget *widget) const
     return false;
 }
 
+bool FramelessHelper::isMaximizeButtonPoint(const QPoint &globalPos) const
+{
+    QWidget *button = m_maximizeButton.data();
+    if (!button || !button->isVisible())
+        return false;
+
+    return button->rect().contains(button->mapFromGlobal(globalPos));
+}
+
+void FramelessHelper::updateMaximizeButtonHover(bool inside)
+{
+    if (!m_maximizeButton)
+        return;
+
+    // 只记录指针是否在按钮内：它是"按下后松手算不算点击"的判据。
+    // 该区域返回 HTMAXBUTTON 后鼠标消息归系统所有，Qt 侧收不到 Enter/Leave，
+    // 实测设置 WA_UnderMouse 也不会驱动 QSS :hover，故不在此做视觉合成；
+    // 需要悬停反馈的接入方应自绘该按钮（README「已知限制」中有说明）。
+    m_maximizeHovered = inside;
+}
+
+void FramelessHelper::releaseMaximizeButton()
+{
+    QWidget *target = m_maximizeButton.data();
+    if (!target)
+        return;
+
+    if (QAbstractButton *button = qobject_cast<QAbstractButton *>(target))
+        button->setDown(false);
+
+    // 只有松手时指针仍在按钮内才算点击，与普通按钮语义一致。
+    if (!m_maximizeHovered)
+        return;
+
+    // 延后一拍执行：在原生消息处理过程中切换窗口状态会与 Qt 的几何/状态同步
+    // 竞争，等本次消息处理结束后再触发，行为更稳定。
+    if (qobject_cast<QAbstractButton *>(target))
+        QMetaObject::invokeMethod(target, "click", Qt::QueuedConnection);
+    else
+        QTimer::singleShot(0, target, [this]() { toggleMaximized(); });
+}
+
+void FramelessHelper::toggleMaximized()
+{
+    if (!m_owner)
+        return;
+
+#ifdef Q_OS_WIN
+    // 直接用系统命令切换（等价于点击系统标题栏按钮、双击标题栏）：Qt 对无边框
+    // 窗口的 showMaximized() 只把几何设为工作区而不置 WS_MAXIMIZE，会丢失
+    // Win+Down 还原与贴靠判定；ShowWindow 则只改窗口尺寸，Qt 侧状态不跟随，
+    // 最大化/还原字形不会更新。SC_MAXIMIZE / SC_RESTORE 两条路径都正确。
+    HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+    if (hwnd) {
+        const bool zoomed = IsZoomed(hwnd) != FALSE;
+        SendMessageW(hwnd, WM_SYSCOMMAND, zoomed ? SC_RESTORE : SC_MAXIMIZE, 0);
+        return;
+    }
+#endif
+
+    if (m_owner->isMaximized())
+        m_owner->showNormal();
+    else
+        m_owner->showMaximized();
+}
+
 bool FramelessHelper::nativeEvent(const QByteArray &eventType, void *message,
                                   NativeEventResult *result)
 {
@@ -363,13 +451,8 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
     case WM_NCHITTEST: {
         // 用消息自带坐标而非 QCursor::pos()：触摸/笔输入时鼠标位置不反映
         // 实际触点，会导致命中测试错乱；GET_X_LPARAM 对多显示器负坐标同样正确。
-        // 但 lParam 是物理像素，而 mapFromGlobal()/rect() 全链路使用设备无关
-        // （逻辑）像素，必须按窗口 DPR 换算——否则 150% 缩放下标题栏下部与
-        // 边缘命中区会整体偏移（表现为标题栏部分区域拖不动）。
-        const QPoint physicalPos(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam));
-        const qreal dpr = m_owner->devicePixelRatioF();
-        const QPoint globalPos(qRound(physicalPos.x() / dpr),
-                               qRound(physicalPos.y() / dpr));
+        // lParam 是物理像素，物理→逻辑的换算统一由 qtGlobalPos() 完成。
+        const QPoint globalPos = qtGlobalPos(m_owner, msg->lParam);
         const QPoint localPos = m_owner->mapFromGlobal(globalPos);
         const QRect windowRect = m_owner->rect();
 
@@ -421,6 +504,12 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
             }
         }
 
+        // 最大化按钮优先于标题栏判定：命中时交给系统，Win11 悬停即弹出贴靠布局。
+        if (isMaximizeButtonPoint(globalPos)) {
+            *result = HTMAXBUTTON;
+            return true;
+        }
+
         QWidget *titleBar = m_titleBar.data();
         if (!titleBar)
             return false;
@@ -436,6 +525,43 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         }
         return false;
     }
+
+    case WM_NCMOUSEMOVE:
+        // 标题栏属于非客户区，鼠标移动不经过 Qt，悬停态需在此合成。
+        updateMaximizeButtonHover(isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam)));
+        return false;
+
+    case WM_MOUSEMOVE:
+        // 指针可能从非客户区按钮移入客户区，顺带清除残留的悬停态。
+        updateMaximizeButtonHover(false);
+        return false;
+
+    case WM_NCMOUSELEAVE:
+        updateMaximizeButtonHover(false);
+        return false;
+
+    case WM_NCLBUTTONDOWN:
+        if (msg->wParam == HTMAXBUTTON &&
+                isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam))) {
+            // 吞掉消息：否则系统还会走一遍非客户区按钮的默认处理，与 click() 重复。
+            if (QAbstractButton *button = qobject_cast<QAbstractButton *>(m_maximizeButton.data()))
+                button->setDown(true);
+            return true;
+        }
+        return false;
+
+    case WM_NCLBUTTONUP:
+        if (msg->wParam == HTMAXBUTTON) {
+            releaseMaximizeButton();
+            return true;
+        }
+        return false;
+
+    case WM_NCLBUTTONDBLCLK:
+        // 双击由 click() 单次处理即可，屏蔽系统的二次默认行为。
+        if (msg->wParam == HTMAXBUTTON)
+            return true;
+        return false;
 
     case WM_SIZE:
         if (msg->wParam == SIZE_MAXIMIZED)
