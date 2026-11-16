@@ -54,3 +54,6 @@ compile_commands.json
 *creator.user*
 
 *_qmlcache.qrc
+
+# 本地工具与审查输出（不随仓库分发）
+/.workbuddy/

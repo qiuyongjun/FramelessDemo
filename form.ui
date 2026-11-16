@@ -13,6 +13,10 @@
   <property name="windowTitle">
    <string>Form（QWidget 演示）</string>
   </property>
+  <property name="styleSheet">
+   <string notr="true">/* 最大化时客户区内缩后露出的底色与标题栏一致，避免浅色接缝。 */
+#Form { background-color: #3a3a3a; }</string>
+  </property>
   <layout class="QVBoxLayout" name="rootLayout">
    <property name="spacing">
     <number>0</number>
@@ -134,6 +138,9 @@ QPushButton:hover { background: #e81123; }</string>
    </item>
    <item>
     <widget class="QWidget" name="content">
+     <property name="styleSheet">
+      <string notr="true">#content { background-color: #ffffff; }</string>
+     </property>
      <layout class="QVBoxLayout" name="contentLayout">
       <property name="spacing">
        <number>8</number>

@@ -13,7 +13,15 @@
   <property name="windowTitle">
    <string>FramelessDemo 演示面板</string>
   </property>
+  <property name="styleSheet">
+   <string notr="true">/* 最大化时系统会把窗口推出工作区约 8px，helper 同步内缩客户区，
+      露出的这圈底色取标题栏颜色，避免出现浅色接缝。 */
+QMainWindow { background-color: #3a3a3a; }</string>
+  </property>
   <widget class="QWidget" name="centralWidget">
+   <property name="styleSheet">
+    <string notr="true">#centralWidget { background-color: #ffffff; }</string>
+   </property>
    <layout class="QVBoxLayout" name="rootLayout">
     <property name="spacing">
      <number>8</number>

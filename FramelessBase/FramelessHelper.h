@@ -48,8 +48,9 @@ public:
     void apply();
 
     // 兼容 QWidget 的边界接口（内部会在自定义边距之外叠加最大化补偿）。
-    // 注意：helper 独占管理 owner 的 contentsMargins（基线取构造时快照），
-    // 勿绕过 helper 直接改窗口边距，否则最大化/还原时会被基线覆盖。
+    // 注意：helper 独占管理 owner 的 contentsMargins（基线在首次应用原生样式时
+    // 从宿主采集，即 setupUi 之后），勿绕过 helper 直接改窗口边距，否则最大化/
+    // 还原时会被基线覆盖。
     void setContentsMargins(const QMargins &margins);
     void setContentsMargins(int left, int top, int right, int bottom);
     QMargins contentsMargins() const;
@@ -72,6 +73,9 @@ private:
 
     void syncMaximizeButtonHint();
     void applyNativeStyle();
+    // 惰性采集宿主的内容边距基线：构造函数早于 setupUi，此时读到的边距可能
+    // 还不是设计器设置的最终值，故首次应用原生样式时再采集。
+    void ensureBaseMargins();
     void updateMaximizedMargins(bool maximized, unsigned int dpi = 0);
     bool isDragWidget(QWidget *widget) const;
 
@@ -86,6 +90,7 @@ private:
     bool m_resizable;
     bool m_aeroEnabled;
     bool m_maximizedMarginsApplied;
+    bool m_marginsCaptured;
     QMargins m_margins;
     QMargins m_frames;
 };

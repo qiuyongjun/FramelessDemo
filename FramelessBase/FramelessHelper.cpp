@@ -16,6 +16,15 @@ namespace {
 typedef BOOL (WINAPI *AdjustWindowRectExForDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
 typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
 
+// Win11 起系统会给带 WS_THICKFRAME 的顶层窗口加约 8px 圆角。本方案让客户区直通
+// 窗口矩形（WM_NCCALCSIZE 返回 0），圆角会直接裁掉窗口四角的内容（深色标题栏
+// 两角出现缺口），故显式关闭圆角。该属性在 Win10 上不被识别，调用返回失败，
+// 忽略即可，无需按系统版本分支。
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#  define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+static const DWORD kDwmcpDoNotRound = 1; // DWM_WINDOW_CORNER_PREFERENCE::DWMWCP_DONOTROUND
+
 AdjustWindowRectExForDpiFn resolveAdjustWindowRectExForDpi()
 {
     static AdjustWindowRectExForDpiFn fn = reinterpret_cast<AdjustWindowRectExForDpiFn>(
@@ -42,9 +51,11 @@ FramelessHelper::FramelessHelper(QWidget *owner) :
     m_resizable(true),
     m_aeroEnabled(true),
     m_maximizedMarginsApplied(false),
-    m_margins(owner ? owner->contentsMargins() : QMargins()),
+    m_marginsCaptured(false),
     m_frames()
 {
+    // nativeEvent 的命中测试直接解引用 owner，nullptr 会在运行期崩溃，提前断言。
+    Q_ASSERT(owner);
 }
 
 void FramelessHelper::setResizable(bool resizable)
@@ -95,7 +106,9 @@ void FramelessHelper::apply()
 
 void FramelessHelper::setContentsMargins(const QMargins &margins)
 {
+    // 显式设定即视为新的基线：后续最大化补偿在此之上叠加。
     m_margins = margins;
+    m_marginsCaptured = true;
     if (m_owner)
         m_owner->setContentsMargins(m_margins + m_frames);
 }
@@ -134,6 +147,18 @@ void FramelessHelper::getContentsMargins(int *left, int *top, int *right, int *b
         *right = margins.right();
     if (bottom)
         *bottom = margins.bottom();
+}
+
+void FramelessHelper::ensureBaseMargins()
+{
+    // 基线必须在 setupUi 之后采集：helper 在宿主的初始化列表中构造，若在构造函数
+    // 里快照，设计器给根布局设置的非零边距会在首次最大化时被 (0,0,0,0) 覆盖，
+    // 且还原后不再恢复。故推迟到首次真正应用原生样式（Show/WinIdChange）时采集。
+    if (m_marginsCaptured || !m_owner)
+        return;
+
+    m_margins = m_owner->contentsMargins();
+    m_marginsCaptured = true;
 }
 
 void FramelessHelper::syncMaximizeButtonHint()
@@ -210,6 +235,11 @@ void FramelessHelper::applyNativeStyle()
                                          : MARGINS{0, 0, 0, 0};
     DwmExtendFrameIntoClientArea(hwnd, &shadow);
 
+    // 关闭系统圆角，避免客户区直通窗口矩形时四角内容被裁（Win10 上调用失败，忽略）。
+    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                          &kDwmcpDoNotRound, sizeof(kDwmcpDoNotRound));
+
+    ensureBaseMargins();
     if (m_owner->isMaximized() && !m_owner->isFullScreen()) {
         m_maximizedMarginsApplied = false;
         updateMaximizedMargins(true);
@@ -229,6 +259,7 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
     // 而 NCCALCSIZE 让客户区等于整个窗口，内容随之越界被裁。
     // 因此：最大化时只补边框（排除 WS_CAPTION，否则标题栏高度也被计入，
     // 顶部会垫出空白条）；非最大化/全屏时撤掉补偿。
+    ensureBaseMargins();
     if (maximized && !m_owner->isFullScreen()) {
         HWND hwnd = reinterpret_cast<HWND>(m_owner->winId());
         // WM_DPICHANGED 已给出新 DPI 时直接用，否则查窗口所在显示器，
@@ -246,6 +277,9 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
 
         const qreal scale = windowDpi > 0
                 ? static_cast<qreal>(windowDpi) / 96.0
+                // 老系统无 GetDpiForWindow 且 WM_DPICHANGED 未给出 DPI 时，帧尺寸来自
+                // 按 System DPI 计算的 AdjustWindowRectEx，两者 DPI 空间不完全一致，
+                // 仅作近似回退。
                 : qMax<qreal>(1.0, m_owner->devicePixelRatioF());
         const QMargins frames(
             qRound(qAbs(static_cast<qreal>(frame.left)) / scale),
@@ -315,6 +349,9 @@ bool FramelessHelper::nativeEvent(const QByteArray &eventType, void *message,
 #ifdef Q_OS_WIN
 bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *result)
 {
+    if (!m_owner)
+        return false;
+
     MSG *msg = reinterpret_cast<MSG *>(message);
 
     switch (msg->message) {
@@ -326,7 +363,13 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
     case WM_NCHITTEST: {
         // 用消息自带坐标而非 QCursor::pos()：触摸/笔输入时鼠标位置不反映
         // 实际触点，会导致命中测试错乱；GET_X_LPARAM 对多显示器负坐标同样正确。
-        const QPoint globalPos(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam));
+        // 但 lParam 是物理像素，而 mapFromGlobal()/rect() 全链路使用设备无关
+        // （逻辑）像素，必须按窗口 DPR 换算——否则 150% 缩放下标题栏下部与
+        // 边缘命中区会整体偏移（表现为标题栏部分区域拖不动）。
+        const QPoint physicalPos(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam));
+        const qreal dpr = m_owner->devicePixelRatioF();
+        const QPoint globalPos(qRound(physicalPos.x() / dpr),
+                               qRound(physicalPos.y() / dpr));
         const QPoint localPos = m_owner->mapFromGlobal(globalPos);
         const QRect windowRect = m_owner->rect();
 
@@ -402,6 +445,7 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         return false;
 
     case WM_DPICHANGED:
+        // HIWORD 为 Y 轴 DPI、LOWORD 为 X 轴 DPI；常规显示器两者相同，取其一即可。
         if (m_owner->isMaximized() && !m_owner->isFullScreen()) {
             m_maximizedMarginsApplied = false;
             updateMaximizedMargins(true, HIWORD(msg->wParam));
@@ -420,6 +464,7 @@ void FramelessHelper::handleWindowStateChange()
         return;
 
     // 全屏时客户区等于整屏，不能再叠加最大化补偿，否则内容被内缩。
+    ensureBaseMargins();
     m_owner->setContentsMargins(m_margins);
     m_frames = QMargins();
     m_maximizedMarginsApplied = false;
