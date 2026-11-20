@@ -1,7 +1,9 @@
 #include "FramelessHelper.h"
 
 #include <QAbstractButton>
+#include <QDebug>
 #include <QEvent>
+#include <QLabel>
 #include <QTimer>
 #include <QWidget>
 
@@ -11,6 +13,16 @@
 #include <windowsx.h>
 
 namespace {
+
+// Qt 5.11.1 的 nativeEvent 参数是 MSG* 的指针，其余版本直接是 MSG*。
+MSG *windowsMessage(void *message)
+{
+#if (QT_VERSION == QT_VERSION_CHECK(5, 11, 1))
+    return *reinterpret_cast<MSG **>(message);
+#else
+    return reinterpret_cast<MSG *>(message);
+#endif
+}
 
 // AdjustWindowRectEx 不感知 DPI（按主显示器 DPI 计算），窗口在缩放不同的显示器上
 // 最大化时会与按窗口自身 DPI 的换算不一致。Win10 1607+ 提供 ForDpi 版本，但更早
@@ -57,22 +69,65 @@ QPoint qtGlobalPos(QWidget *owner, LPARAM lParam)
 #endif
 
 FramelessHelper::FramelessHelper(QWidget *owner) :
+    QObject(nullptr),
     m_owner(owner),
     m_borderWidth(4),
     m_resizable(true),
     m_aeroEnabled(true),
+    m_autoDetectDragWidgets(true),
     m_maximizedMarginsApplied(false),
     m_marginsCaptured(false),
     m_maximizeHovered(false),
+    m_windowFlagWarned(false),
     m_frames()
 {
     // nativeEvent 的命中测试直接解引用 owner，nullptr 会在运行期崩溃，提前断言。
     Q_ASSERT(owner);
+    if (!owner)
+        return;
+
+    // 自动接管窗口事件；原生消息由窗口过程钩子处理。
+    owner->installEventFilter(this);
+}
+
+FramelessHelper::~FramelessHelper()
+{
+#ifdef Q_OS_WIN
+    uninstallNativeHook();
+#endif
+    if (m_owner)
+        m_owner->removeEventFilter(this);
+}
+
+bool FramelessHelper::isSupported()
+{
+#ifdef Q_OS_WIN
+    // Win7 关闭 DWM 合成时没有阴影与贴靠语义，提前返回不支持。
+    BOOL composition = FALSE;
+    return SUCCEEDED(DwmIsCompositionEnabled(&composition)) && composition;
+#else
+    return false;
+#endif
+}
+
+void FramelessHelper::attach(QWidget *titleBar, QWidget *maximizeButton)
+{
+    setTitleBar(titleBar);
+    // 无条件设置：重新 attach 时传 nullptr 可清掉旧的最大化按钮。
+    setMaximizeButton(maximizeButton);
+    apply();
+}
+
+void FramelessHelper::setAutoDetectDragWidgets(bool enabled)
+{
+    m_autoDetectDragWidgets = enabled;
 }
 
 void FramelessHelper::setResizable(bool resizable)
 {
     m_resizable = resizable;
+    if (!canMaximize())
+        updateMaximizeButtonHover(false);
     syncMaximizeButtonHint();
     applyNativeStyle();
 }
@@ -87,6 +142,13 @@ void FramelessHelper::setTitleBar(QWidget *titleBar)
     if (m_titleBar.data() == titleBar)
         return;
 
+    // 标题栏必须位于宿主窗口内，否则 mapFromGlobal/childAt 永远命中不到。
+    if (titleBar && m_owner && titleBar != m_owner
+            && titleBar->window() != m_owner.data()) {
+        qWarning("FramelessHelper::setTitleBar: 标题栏必须是宿主窗口内的控件，"
+                 "否则命中测试不会生效。");
+    }
+
     m_titleBar = titleBar;
     // 换标题栏后旧白名单失效：残留项可能把新标题栏上的交互控件判为可拖动区域。
     m_dragWidgets.clear();
@@ -96,6 +158,11 @@ void FramelessHelper::addDragWidget(QWidget *widget)
 {
     if (!widget)
         return;
+
+    if (m_owner && widget->window() != m_owner.data()) {
+        qWarning("FramelessHelper::addDragWidget: 控件不在宿主窗口内，"
+                 "拖动命中不会生效。");
+    }
 
     for (const QPointer<QWidget> &item : m_dragWidgets) {
         if (item.data() == widget)
@@ -109,6 +176,11 @@ void FramelessHelper::setMaximizeButton(QWidget *button)
     if (m_maximizeButton.data() == button)
         return;
 
+    if (button && m_owner && button->window() != m_owner.data()) {
+        qWarning("FramelessHelper::setMaximizeButton: 按钮不在宿主窗口内，"
+                 "HTMAXBUTTON 命中不会生效。");
+    }
+
     // 换按钮时清掉旧按钮上的悬停态，避免残留高亮。
     updateMaximizeButtonHover(false);
     m_maximizeButton = button;
@@ -117,6 +189,8 @@ void FramelessHelper::setMaximizeButton(QWidget *button)
 void FramelessHelper::setAeroEnabled(bool enabled)
 {
     m_aeroEnabled = enabled;
+    if (!canMaximize())
+        updateMaximizeButtonHover(false);
     syncMaximizeButtonHint();
     applyNativeStyle();
 }
@@ -227,6 +301,10 @@ void FramelessHelper::applyNativeStyle()
     if (!hwnd)
         return;
 
+    // 必须在改样式前挂接窗口过程，确保随后的 SWP_FRAMECHANGED 触发的
+    // WM_NCCALCSIZE 能被拦截。
+    installNativeHook();
+
     const LONG_PTR oldStyle = GetWindowLongPtr(hwnd, GWL_STYLE);
     LONG_PTR newStyle = oldStyle;
 
@@ -327,18 +405,47 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
 #endif
 }
 
+bool FramelessHelper::isListedDragWidget(QWidget *widget) const
+{
+    for (const QPointer<QWidget> &item : m_dragWidgets) {
+        if (item.data() == widget)
+            return true;
+    }
+    return false;
+}
+
 bool FramelessHelper::isDragWidget(QWidget *widget) const
 {
     if (!widget)
         return false;
 
+    // 显式白名单优先：登记过的控件即使嵌套在交互控件里也参与拖动。
     for (QWidget *current = widget; current; current = current->parentWidget()) {
-        for (const QPointer<QWidget> &item : m_dragWidgets) {
-            if (item.data() == current)
-                return true;
-        }
+        if (isListedDragWidget(current))
+            return true;
+    }
+
+    if (!m_autoDetectDragWidgets)
+        return false;
+
+    // 先确认整条祖先链没有交互控件：QLabel 若被放进按钮里，点击仍应交给按钮。
+    for (QWidget *current = widget; current; current = current->parentWidget()) {
+        if (qobject_cast<QAbstractButton *>(current))
+            return false;
+    }
+
+    // 自动模式只接管纯展示控件（QLabel），避免标题栏上的自定义交互控件被误判。
+    for (QWidget *current = widget; current; current = current->parentWidget()) {
+        if (qobject_cast<QLabel *>(current))
+            return true;
     }
     return false;
+}
+
+bool FramelessHelper::canMaximize() const
+{
+    // 与 applyNativeStyle() 的 WS_MAXIMIZEBOX 语义保持一致。
+    return m_resizable && m_aeroEnabled;
 }
 
 bool FramelessHelper::isMaximizeButtonPoint(const QPoint &globalPos) const
@@ -357,9 +464,12 @@ void FramelessHelper::updateMaximizeButtonHover(bool inside)
 
     // 只记录指针是否在按钮内：它是"按下后松手算不算点击"的判据。
     // 该区域返回 HTMAXBUTTON 后鼠标消息归系统所有，Qt 侧收不到 Enter/Leave，
-    // 实测设置 WA_UnderMouse 也不会驱动 QSS :hover，故不在此做视觉合成；
-    // 需要悬停反馈的接入方应自绘该按钮（README「已知限制」中有说明）。
+    // 因此不发送悬停事件、也不做视觉合成；需要悬停反馈的接入方应监听
+    // maximizeButtonHoverChanged 并自绘该按钮。
+    if (m_maximizeHovered == inside)
+        return;
     m_maximizeHovered = inside;
+    emit maximizeButtonHoverChanged(inside);
 }
 
 void FramelessHelper::releaseMaximizeButton()
@@ -385,7 +495,7 @@ void FramelessHelper::releaseMaximizeButton()
 
 void FramelessHelper::toggleMaximized()
 {
-    if (!m_owner)
+    if (!m_owner || !canMaximize())
         return;
 
 #ifdef Q_OS_WIN
@@ -417,11 +527,7 @@ bool FramelessHelper::nativeEvent(const QByteArray &eventType, void *message,
     if (!message || !result)
         return false;
 
-#if (QT_VERSION == QT_VERSION_CHECK(5, 11, 1))
-    MSG *msg = *reinterpret_cast<MSG **>(message);
-#else
-    MSG *msg = reinterpret_cast<MSG *>(message);
-#endif
+    MSG *msg = windowsMessage(message);
     if (!msg)
         return false;
 
@@ -505,7 +611,8 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         }
 
         // 最大化按钮优先于标题栏判定：命中时交给系统，Win11 悬停即弹出贴靠布局。
-        if (isMaximizeButtonPoint(globalPos)) {
+        // 关闭可缩放或 Aero 后窗口不具备最大化语义，按普通客户区处理。
+        if (canMaximize() && isMaximizeButtonPoint(globalPos)) {
             *result = HTMAXBUTTON;
             return true;
         }
@@ -607,6 +714,13 @@ void FramelessHelper::handleEvent(QEvent *event)
         break;
     case QEvent::WinIdChange:
     case QEvent::Show:
+        // QWidget 默认是子部件：显示时仍不是顶层窗口说明漏了 Qt::Window。
+        if (event->type() == QEvent::Show && !m_windowFlagWarned && m_owner
+                && !m_owner->isWindow()) {
+            m_windowFlagWarned = true;
+            qWarning("FramelessHelper: owner 不是顶层窗口。QWidget 派生宿主需添加 "
+                     "Qt::Window 标志，否则无边框效果不会生效。");
+        }
         // Qt 重建原生窗口后自定义样式位与 WS_MAXIMIZEBOX 会丢失，重新应用一次。
         apply();
         break;
@@ -614,3 +728,90 @@ void FramelessHelper::handleEvent(QEvent *event)
         break;
     }
 }
+
+bool FramelessHelper::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_owner.data())
+        handleEvent(event);
+    return QObject::eventFilter(watched, event);
+}
+
+#ifdef Q_OS_WIN
+
+struct FramelessHelperNativeHook
+{
+    static LRESULT CALLBACK windowProc(HWND hwnd, UINT message,
+                                      WPARAM wParam, LPARAM lParam);
+};
+
+LRESULT CALLBACK FramelessHelperNativeHook::windowProc(HWND hwnd, UINT message,
+                                                       WPARAM wParam, LPARAM lParam)
+{
+    FramelessHelper *self = static_cast<FramelessHelper *>(
+            GetPropW(hwnd, L"FramelessHelper.Instance"));
+    if (!self)
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+
+    MSG msg;
+    msg.hwnd = hwnd;
+    msg.message = message;
+    msg.wParam = wParam;
+    msg.lParam = lParam;
+    msg.time = 0;
+    msg.pt.x = 0;
+    msg.pt.y = 0;
+
+    FramelessHelper::NativeEventResult result = 0;
+    if (self->handleWindowsMessage(&msg, &result))
+        return static_cast<LRESULT>(result);
+
+    return CallWindowProcW(reinterpret_cast<WNDPROC>(self->m_oldWndProc),
+                           hwnd, message, wParam, lParam);
+}
+
+void FramelessHelper::installNativeHook()
+{
+    if (!m_owner)
+        return;
+
+    HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+    if (!hwnd)
+        return;
+
+    // 同一句柄且窗口过程仍是我们的钩子时无需重复安装；
+    // 若 Qt 重建了窗口过程，则重新挂接并把当前过程记为新的旧过程。
+    const LONG_PTR currentProc = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+    if (m_hookHwnd == hwnd
+            && currentProc == reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc))
+        return;
+
+    // WinIdChange 后旧句柄已经销毁，直接在新句柄上重新挂接。
+    m_hookHwnd = hwnd;
+    m_oldWndProc = nullptr;
+    SetPropW(hwnd, L"FramelessHelper.Instance", this);
+
+    const LONG_PTR oldProc = SetWindowLongPtrW(
+                hwnd, GWLP_WNDPROC,
+                reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc));
+    if (!oldProc) {
+        RemovePropW(hwnd, L"FramelessHelper.Instance");
+        m_hookHwnd = nullptr;
+        return;
+    }
+    m_oldWndProc = reinterpret_cast<void *>(oldProc);
+}
+
+void FramelessHelper::uninstallNativeHook()
+{
+    HWND hwnd = reinterpret_cast<HWND>(m_hookHwnd);
+    void *oldProc = m_oldWndProc;
+    m_hookHwnd = nullptr;
+    m_oldWndProc = nullptr;
+    if (!hwnd || !oldProc || !IsWindow(hwnd))
+        return;
+
+    RemovePropW(hwnd, L"FramelessHelper.Instance");
+    SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oldProc));
+}
+
+#endif // Q_OS_WIN

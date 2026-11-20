@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_package(Qt6 COMPONENTS Widgets QUIET)
+if(NOT Qt6_FOUND)
+    find_dependency(Qt5 5.9 REQUIRED COMPONENTS Widgets)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/FramelessHelperTargets.cmake")

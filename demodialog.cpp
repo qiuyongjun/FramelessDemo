@@ -1,8 +1,6 @@
 ﻿#include "demodialog.h"
 #include "ui_demodialog.h"
 
-#include <QEvent>
-
 DemoDialog::DemoDialog(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::DemoDialog),
@@ -13,9 +11,7 @@ DemoDialog::DemoDialog(QWidget *parent) :
     m_helper.setAeroEnabled(true);
 
     ui->setupUi(this);
-
-    m_helper.setTitleBar(ui->titleBar);
-    m_helper.addDragWidget(ui->titleBarLabel);
+    m_helper.attach(ui->titleBar);
 
     // 两个关闭入口都结束模态循环。
     connect(ui->btnClose, &QPushButton::clicked, this, &QDialog::reject);
@@ -25,16 +21,4 @@ DemoDialog::DemoDialog(QWidget *parent) :
 DemoDialog::~DemoDialog()
 {
     delete ui;
-}
-
-bool DemoDialog::nativeEvent(const QByteArray &eventType, void *message,
-                             FramelessHelper::NativeEventResult *result)
-{
-    return m_helper.nativeEvent(eventType, message, result);
-}
-
-bool DemoDialog::event(QEvent *event)
-{
-    m_helper.handleEvent(event);
-    return QDialog::event(event);
 }

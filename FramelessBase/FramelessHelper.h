@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QMargins>
+#include <QObject>
 #include <QPointer>
 #include <QRect>
 #include <QtGlobal>
@@ -11,11 +12,16 @@
 class QEvent;
 class QWidget;
 
+struct FramelessHelperNativeHook;
+
 // 统一处理 Windows 无边框窗口的样式、命中测试和最大化边距。
-// 原生样式在窗口首次创建（Show/WinIdChange）时应用，setter 不会强制创建原生窗口。
+// 构造时自动安装事件过滤器，并在原生窗口创建后挂接窗口过程，接入方无需覆写
+// nativeEvent()/event()；原生样式在窗口首次创建（Show/WinIdChange）时应用。
 // 生命周期约定：owner 必须晚于 helper 销毁，推荐将 helper 作为 owner 的成员。
-class FramelessHelper final
+class FramelessHelper final : public QObject
 {
+    Q_OBJECT
+
 public:
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     typedef qintptr NativeEventResult;
@@ -24,6 +30,14 @@ public:
 #endif
 
     explicit FramelessHelper(QWidget *owner);
+    ~FramelessHelper() override;
+
+    // 当前平台是否支持无边框增强（仅 Windows 生效）。
+    static bool isSupported();
+
+    // 一次性绑定标题栏与可选的 maximize 按钮，等价于调用 setTitleBar + setMaximizeButton
+    // 后立即尝试应用样式；应在 setupUi 之后调用。maximizeButton 传 nullptr 会取消已设置的按钮。
+    void attach(QWidget *titleBar, QWidget *maximizeButton = nullptr);
 
     // 设置是否可以通过鼠标调整窗口大小。
     void setResizable(bool resizable);
@@ -37,18 +51,26 @@ public:
     void setTitleBar(QWidget *titleBar);
 
     // 将指定控件及其子控件加入可拖动区域。
+    // 仅对标题栏范围内的控件生效；标题栏之外的控件不会参与命中测试。
     void addDragWidget(QWidget *widget);
+
+    // 自动把标题栏中的纯展示控件（QLabel）视为拖动区，交互控件（按钮等）保持可点击。
+    // 默认开启；需要完全手动控制命中区域时可关闭。
+    void setAutoDetectDragWidgets(bool enabled);
+    bool autoDetectDragWidgets() const { return m_autoDetectDragWidgets; }
 
     // 设置最大化/还原按钮：命中该控件时返回 HTMAXBUTTON，从而获得 Win11 的
     // 贴靠布局（悬停弹出的 Snap Layouts）与系统级按钮语义。
     // 由于系统不再把该区域当作客户区，Qt 收不到鼠标事件，helper 会代为处理：
-    // 按下/松开发给控件的 setDown()，悬停合成 Enter/Leave，松开时调用 click()
-    // （控件非 QAbstractButton 时直接切换窗口最大化状态）。传入 nullptr 取消。
+    // 按下/松开发给控件的 setDown()，松开时调用 click()（控件非 QAbstractButton
+    // 时直接切换窗口最大化状态）。传入 nullptr 取消。
+    // 关闭可缩放或 Aero 后窗口不再具备最大化语义，该按钮也不再返回 HTMAXBUTTON。
     void setMaximizeButton(QWidget *button);
 
     // 在最大化与还原之间切换。Windows 上走系统语义（WM_SYSCOMMAND），与双击
     // 标题栏完全一致；Qt 对无边框窗口的 showMaximized() 只把几何设为工作区而不置
     // WS_MAXIMIZE，会丢失 Win+Down 还原与贴靠判定，故不采用。
+    // 窗口不可最大化（可缩放或 Aero 被关闭）时不做任何事。
     void toggleMaximized();
 
     // 控制系统非客户区和 DWM 阴影。
@@ -70,6 +92,7 @@ public:
     void getContentsMargins(int *left, int *top, int *right, int *bottom) const;
 
     // 处理平台原生消息；未处理的消息交由 QWidget 派发。
+    // 原生窗口创建后已自动挂接窗口过程，通常无需再手动转发，保留该接口供特殊场景使用。
     bool nativeEvent(const QByteArray &eventType, void *message,
                      NativeEventResult *result);
 
@@ -78,10 +101,18 @@ public:
 
     // 窗口事件入口：WindowStateChange 清理全屏补偿；WinIdChange/Show 时重应用原生样式，
     // 因为 Qt 重建原生窗口后自定义样式位会丢失。
+    // 构造时已安装事件过滤器，通常无需手动调用。
     void handleEvent(QEvent *event);
+
+signals:
+    // 最大化按钮的悬停状态变化。该区域由系统接管，Qt 收不到 Enter/Leave，
+    // 需要悬停视觉反馈的接入方可通过此信号自绘按钮。
+    void maximizeButtonHoverChanged(bool hovered);
 
 private:
     Q_DISABLE_COPY(FramelessHelper)
+
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     void syncMaximizeButtonHint();
     void applyNativeStyle();
@@ -89,27 +120,40 @@ private:
     // 还不是设计器设置的最终值，故首次应用原生样式时再采集。
     void ensureBaseMargins();
     void updateMaximizedMargins(bool maximized, unsigned int dpi = 0);
+    bool canMaximize() const;
     bool isDragWidget(QWidget *widget) const;
+    bool isListedDragWidget(QWidget *widget) const;
 
-    // 最大化按钮相关：命中判定与悬停合成。
+    // 最大化按钮相关：命中判定与悬停状态。
     bool isMaximizeButtonPoint(const QPoint &globalPos) const;
     void updateMaximizeButtonHover(bool inside);
     void releaseMaximizeButton();
 
 #ifdef Q_OS_WIN
+    friend struct FramelessHelperNativeHook;
+
     bool handleWindowsMessage(void *message, NativeEventResult *result);
+    // 挂接/还原宿主窗口的原生窗口过程：Qt 的应用级消息过滤器收不到
+    // WM_NCMOUSEMOVE 等非客户区鼠标消息，只能通过窗口过程获取。
+    void installNativeHook();
+    void uninstallNativeHook();
+
+    void *m_hookHwnd = nullptr;
+    void *m_oldWndProc = nullptr;
 #endif
 
-    QWidget *m_owner;
+    QPointer<QWidget> m_owner;
     QPointer<QWidget> m_titleBar;
     QPointer<QWidget> m_maximizeButton;
     QList<QPointer<QWidget> > m_dragWidgets;
     int m_borderWidth;
     bool m_resizable;
     bool m_aeroEnabled;
+    bool m_autoDetectDragWidgets;
     bool m_maximizedMarginsApplied;
     bool m_marginsCaptured;
     bool m_maximizeHovered;
+    bool m_windowFlagWarned;
     QMargins m_margins;
     QMargins m_frames;
 };

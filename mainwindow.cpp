@@ -25,13 +25,9 @@ MainWindow::MainWindow(QWidget *parent) :
 
     ui->setupUi(this);
 
-    // 标题栏作为命中区域：标题文字参与拖动，关闭按钮不加入拖动白名单，
-    // 使按钮能正常接收点击（加入 dragWidget 会被判为 HTCAPTION 而吃掉点击）。
-    m_helper.setTitleBar(ui->titleBar);
-    m_helper.addDragWidget(ui->titleBarLabel);
-    // 最大化按钮作为 HTMAXBUTTON 的命中目标：Win11 悬停时系统弹出贴靠布局，
-    // 点击由 helper 转成 click()，因此这里仍照常连接 clicked。
-    m_helper.setMaximizeButton(ui->btnMax);
+    // 标题栏文字由 QLabel 自动识别为拖动区，按钮保持可点击；
+    // 最大化按钮交给 helper 后，Win11 悬停会弹出贴靠布局，点击仍走 btnMax 的 clicked。
+    m_helper.attach(ui->titleBar, ui->btnMax);
 
     // 控件初值与 helper 默认状态对齐，避免界面与实际状态不一致。
     ui->chkAero->setChecked(true);
@@ -113,7 +109,6 @@ bool MainWindow::event(QEvent *event)
 {
     // 先取类型再交给基类：基类处理过程中事件对象可能失效，事后再读类型不安全。
     const bool stateChanged = (event->type() == QEvent::WindowStateChange);
-    m_helper.handleEvent(event);
     const bool handled = QMainWindow::event(event);
     if (stateChanged)
         updateMaximizeButtonState();
@@ -124,10 +119,4 @@ void MainWindow::log(const QString &msg)
 {
     const QString stamp = QDateTime::currentDateTime().toString(u8("hh:mm:ss"));
     ui->txtLog->append(u8("[%1] %2").arg(stamp, msg));
-}
-
-bool MainWindow::nativeEvent(const QByteArray &eventType, void *message,
-                             FramelessHelper::NativeEventResult *result)
-{
-    return m_helper.nativeEvent(eventType, message, result);
 }

@@ -1,8 +1,6 @@
 ﻿#include "form.h"
 #include "ui_form.h"
 
-#include <QEvent>
-
 Form::Form(QWidget *parent) :
     QWidget(parent),
     ui(new Ui::Form),
@@ -13,8 +11,7 @@ Form::Form(QWidget *parent) :
     m_helper.setResizable(true);
 
     ui->setupUi(this);
-    m_helper.setTitleBar(ui->titleBar);
-    m_helper.addDragWidget(ui->titleBarLabel);
+    m_helper.attach(ui->titleBar);
 
     connect(ui->btnClose, &QPushButton::clicked, this, &QWidget::close);
 }
@@ -22,16 +19,4 @@ Form::Form(QWidget *parent) :
 Form::~Form()
 {
     delete ui;
-}
-
-bool Form::nativeEvent(const QByteArray &eventType, void *message,
-                       FramelessHelper::NativeEventResult *result)
-{
-    return m_helper.nativeEvent(eventType, message, result);
-}
-
-bool Form::event(QEvent *event)
-{
-    m_helper.handleEvent(event);
-    return QWidget::event(event);
 }

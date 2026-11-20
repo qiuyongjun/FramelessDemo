@@ -18,13 +18,6 @@ public:
     explicit DemoDialog(QWidget *parent = nullptr);
     ~DemoDialog();
 
-protected:
-    bool nativeEvent(const QByteArray &eventType, void *message,
-                     FramelessHelper::NativeEventResult *result) override;
-    // 拦截点必须是 event()：Show/WinIdChange 不会派发给 changeEvent，
-    // 而原生窗口重建后需在 WinIdChange 时机重应用原生样式。
-    bool event(QEvent *event) override;
-
 private:
     Ui::DemoDialog *ui;
     FramelessHelper m_helper;

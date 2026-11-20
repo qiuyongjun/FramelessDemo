@@ -18,10 +18,7 @@ public:
     ~MainWindow();
 
 protected:
-    bool nativeEvent(const QByteArray &eventType, void *message,
-                     FramelessHelper::NativeEventResult *result) override;
-    // 拦截点必须是 event()：Show/WinIdChange 不会派发给 changeEvent，
-    // 而原生窗口重建后需在 WinIdChange 时机重应用原生样式。
+    // 窗口状态变化时同步最大化/还原字形；原生消息与样式由 helper 自动接管。
     bool event(QEvent *event) override;
 
 private slots:
