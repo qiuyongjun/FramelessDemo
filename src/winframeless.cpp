@@ -136,20 +136,22 @@ FramelessWindow *FramelessWindow::install(QWidget *window)
         return existing;
     }
 
+    // 可见窗口改标志会销毁并重建原生窗口，钩子与最大化状态都会丢，窗口还会被隐藏。
+    // 这种误用不能"看起来生效"，直接拒绝并返回 nullptr。
+    if (window->isVisible()) {
+        qWarning("winframeless::FramelessWindow::install: 窗口已显示，"
+                 "必须在 show() 之前调用；本次调用被忽略。");
+        return nullptr;
+    }
+
     const Qt::WindowFlags flags = window->windowFlags();
     Qt::WindowFlags updated = flags | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint;
     // QWidget 默认是子部件，Qt::Window 才能让它成为独立顶层窗口。
     if (!window->isWindow())
         updated |= Qt::Window;
 
-    if (updated != flags) {
-        // 可见窗口改标志会销毁并重建原生窗口，钩子与最大化状态都会丢。
-        if (window->isVisible()) {
-            qWarning("winframeless::FramelessWindow::install: 窗口已显示，"
-                     "改变窗口标志会重建原生窗口；请在 show() 之前调用。");
-        }
+    if (updated != flags)
         window->setWindowFlags(updated);
-    }
 
     FramelessWindow *helper = new FramelessWindow(window);
     // 由 window 持有：调用方不必再声明成员，也不会漏掉析构顺序。

@@ -56,6 +56,7 @@ public:
 
     // 便捷入口：把 window 变成无边框顶层窗口，并返回由 window 持有的实例。
     // 必须在 window->show() 之前调用；重复调用返回同一个实例。
+    // 窗口已显示时不做任何修改，输出警告并返回 nullptr（改标志会重建原生窗口）。
     // 与"作为成员"二选一：成员写法要求本对象先于 owner 析构。
     static FramelessWindow *install(QWidget *window);
 

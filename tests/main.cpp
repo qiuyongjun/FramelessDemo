@@ -231,6 +231,16 @@ int main(int argc, char *argv[])
     app.processEvents();
     check("install lifetime survives", 1, 1);
 
+    // 已显示窗口：install() 必须 fail-closed，不改标志、不返回实例。
+    QWidget visibleWindow;
+    visibleWindow.setWindowFlags(visibleWindow.windowFlags() | Qt::Window);
+    visibleWindow.show();
+    app.processEvents();
+    check("install rejects visible window",
+          winframeless::FramelessWindow::install(&visibleWindow) == nullptr ? 1 : 0, 1);
+    check("install keeps visible flags",
+          (visibleWindow.windowFlags() & Qt::FramelessWindowHint) ? 0 : 1, 1);
+
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
 #endif
