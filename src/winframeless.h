@@ -72,6 +72,7 @@ public:
 
     // 显式指定最大化按钮；maximizeButton 传 nullptr 表示清除已设置的按钮。
     // 按钮建议放在标题栏内；库只要求它是宿主窗口内的控件。
+    // 按钮的点击语义见 setMaximizeButton()：QAbstractButton 需自行连接 clicked。
     void attach(QWidget *titleBar, QWidget *maximizeButton);
 
     // 设置是否可以通过鼠标调整窗口大小。
@@ -102,7 +103,8 @@ public:
     // 贴靠布局（悬停弹出的 Snap Layouts）与系统级按钮语义。
     // 由于系统不再把该区域当作客户区，Qt 收不到鼠标事件，本类会代为处理：
     // 按下/松开发给控件的 setDown()，松开时调用 click()（控件非 QAbstractButton
-    // 时直接切换窗口最大化状态）。传入 nullptr 取消。
+    // 时直接切换窗口最大化状态）。QAbstractButton 的 clicked 需接入方自行连接到
+    // toggleMaximized()，本类不会代为切换。传入 nullptr 取消。
     // 关闭可缩放或 Aero 后窗口不再具备最大化语义，该按钮也不再返回 HTMAXBUTTON。
     void setMaximizeButton(QWidget *button);
     QWidget *maximizeButton() const;

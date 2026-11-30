@@ -10,8 +10,10 @@
 
 ### 文档
 
-- README 保留完整接入方式（CMake / qmake / 源码、两种窗口写法、标题栏）
-- 支持矩阵、API、FAQ 与构建说明归档到 `docs/reference.md`
+- README 改为三步上手的引导式结构：引入库、窗口接线、运行；细节统一收进 `docs/reference.md`
+- 明确自定义标题栏的按钮接线：最大化按钮需把 `clicked` 连接到 `toggleMaximized()`，
+  最小化/关闭按普通控件连接
+- 支持矩阵、接入方式、成员写法、TitleBar 使用细节、API、FAQ、构建选项归档到 `docs/reference.md`
 - 明确非 Windows 平台的 `install()` 行为与标题栏交互控件的拖动规则
 
 ## [1.3.0] - 2026-11-30

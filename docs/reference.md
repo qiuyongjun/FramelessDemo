@@ -11,6 +11,50 @@
 
 非 Windows 平台可以编译，但不会启用无边框增强。注意 `install()` 仍会设置 `Qt::FramelessWindowHint`，窗口会变成无边框，却没有原生拖动、缩放与阴影；需要原生行为时先用 `winframeless::FramelessWindow::isSupported()` 判断。
 
+## 接入方式
+
+README 的快速上手使用 FetchContent，其余方式如下。
+
+### add_subdirectory
+
+仓库在本地或作为 git submodule 时：
+
+```cmake
+add_subdirectory(path/to/WinFrameless)
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
+```
+
+作为子目录接入时默认不构建示例与测试，也不注册安装规则；需要时显式打开 `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS` / `WINFRAMELESS_INSTALL`。
+
+### find_package
+
+适合先安装到系统或自定义前缀，再被多个项目共用。在库仓库中执行安装，且必须打开 `WINFRAMELESS_INSTALL`：
+
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt 安装目录> -DWINFRAMELESS_INSTALL=ON
+cmake --build build
+cmake --install build --prefix <安装目录>
+```
+
+消费端：
+
+```cmake
+find_package(WinFrameless REQUIRED)
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
+```
+
+### qmake
+
+`.pri` 会自动加入源码、头文件搜索路径、系统库和 UTF-8 编译选项：
+
+```qmake
+include(path/to/src/winframeless.pri)
+```
+
+### 直接复制源码
+
+把 `src/` 下的头文件和 cpp 加入工程，并链接 `dwmapi`、`user32`。
+
 ## 支持范围
 
 库只处理顶层窗口的原生边框与标题栏；内容区控件不需要接入。
@@ -40,6 +84,56 @@
 
 内容区可以放任意 `QWidget`，不需要额外接入。需要从菜单栏、标签栏等交互控件上拖动窗口时，只能拖它们之外的标题栏空白区或 `QLabel`；把交互控件加入 `addDragWidget()` 会同时拿走它的点击。
 
+### 作为成员写法
+
+不使用 `install()` 时，把 helper 声明成窗口成员，并自行设置窗口标志：
+
+```cpp
+class MainWindow : public QMainWindow
+{
+    // ...
+private:
+    winframeless::FramelessWindow m_helper;
+};
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
+{
+    // 标志必须在原生窗口创建前设置
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+
+    ui->setupUi(this);
+    m_helper.attach(ui->titleBar, ui->btnMax);
+}
+```
+
+两种写法二选一：`install()` 由窗口持有 helper，不需要额外成员；成员写法则要求 helper 先于窗口析构，声明为窗口成员即可满足。
+
+### 标题栏接线
+
+现成 `TitleBar`：`attach(bar)` 后最大化、最小化、关闭与悬停反馈都已接好，不需要额外代码。
+
+固定尺寸对话框只保留关闭键：
+
+```cpp
+helper->setResizable(false);
+bar->setMinimizeButtonVisible(false);
+bar->setMaximizeButtonVisible(false);
+```
+
+窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键自动置灰。图标默认取宿主窗口的 `windowIcon()`，颜色全部取自 `QPalette`，深色标题栏只需设置调色板。
+
+自定义标题栏：最大化按钮位于系统接管的非客户区，点击由库转发为按钮的 `click()`，所以 `QAbstractButton` 必须由接入方连接：
+
+```cpp
+helper->attach(ui->titleBar, ui->btnMax);
+connect(ui->btnMax, &QAbstractButton::clicked, helper,
+        &winframeless::FramelessWindow::toggleMaximized);
+connect(ui->btnMin, &QAbstractButton::clicked, this, &QWidget::showMinimized);
+connect(ui->btnClose, &QAbstractButton::clicked, this, &QWidget::close);
+```
+
+若最大化按钮不是 `QAbstractButton`，点击时库会直接切换最大化状态。
+
 ## API 一览
 
 | 接口 | 作用 |
@@ -68,6 +162,8 @@
 **标题栏拖不动？** 依次确认：`attach()` 在 `setupUi()` 之后调用；标题栏是宿主窗口内的控件；标题栏上放的不是按钮等交互控件（需要时用 `addDragWidget()` 显式加入）。
 
 **标题栏里的菜单、标签栏、搜索框能拖动窗口吗？** 不能。它们保持可点击，只有标题栏空白区和 `QLabel` 参与拖动；纯装饰控件可以用 `addDragWidget()` 加入，但不要把交互控件加进去，否则点击会被拖动抢走。
+
+**`QMainWindow` 的菜单栏跑到标题栏上面了？** `QMainWindow` 会把 `QMenuBar` 放在 centralWidget 上方。把标题栏改用 `setMenuWidget()` 放到菜单栏位置，或把菜单栏并入内容区布局。
 
 **能用于 QML 吗？** 目前仅支持 QWidget，不支持 `QQuickWindow`。
 
@@ -100,6 +196,15 @@ ctest --preset msvc
 qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw32-make`），也可以用 Qt Creator 打开 `examples/demo/demo.pro`。
 
 CI 覆盖范围：MSVC 2022 + Qt 5.15 / 6.9，包含库、示例、ctest 与 qmake 两条构建路径。Qt 5.9 与 MinGW 是兼容目标，没有持续回归——遇到问题请附上编译器版本提 issue。
+
+## 构建选项
+
+| 选项 | 默认 | 作用 |
+|------|------|------|
+| `BUILD_SHARED_LIBS` | `OFF` | `ON` 时构建 DLL，公开头文件自动切换导入/导出声明 |
+| `WINFRAMELESS_INSTALL` | 仅顶层工程为 `ON` | 是否注册 `install()` 规则；作为子目录接入时默认关闭 |
+| `WINFRAMELESS_BUILD_EXAMPLES` | 仅顶层工程为 `ON` | 构建三个示例 |
+| `WINFRAMELESS_BUILD_TESTS` | 仅顶层工程为 `ON` | 构建并注册 ctest 用例 |
 
 ## 实现要点
 

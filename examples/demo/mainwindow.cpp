@@ -44,6 +44,7 @@ MainWindow::MainWindow(QWidget *parent) :
             this, &MainWindow::onMarginChanged);
     connect(ui->btnPopup, &QPushButton::clicked, this, &MainWindow::onPopupClicked);
     connect(ui->btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
+    // 最大化按钮在系统接管的非客户区，点击由 helper 转发为 clicked，需自己接系统语义切换。
     connect(ui->btnMax, &QPushButton::clicked, this, &MainWindow::toggleMaximized);
     connect(ui->btnClose, &QPushButton::clicked, this, &MainWindow::onCloseClicked);
     connect(&m_helper, &winframeless::FramelessWindow::maximizeButtonHoverChanged,
