@@ -1,2 +1,3 @@
 add_executable(WinFramelessMinimal WIN32 main.cpp)
 target_link_libraries(WinFramelessMinimal PRIVATE WinFrameless::WinFrameless)
+winframeless_copy_runtime_deps(WinFramelessMinimal)

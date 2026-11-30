@@ -168,9 +168,10 @@ TitleBar::TitleBar(QWidget *parent) :
     m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_titleLabel->setTextFormat(Qt::PlainText);
 
-    m_minButton->setAccessibleName(QStringLiteral("Minimize"));
-    m_maxButton->setAccessibleName(QStringLiteral("Maximize"));
-    m_closeButton->setAccessibleName(QStringLiteral("Close"));
+    // 走 tr() 让接入方可以用 .ts 翻译；硬编码字符串在中文界面下会被屏读器读成英文。
+    m_minButton->setAccessibleName(tr("Minimize"));
+    m_maxButton->setAccessibleName(tr("Maximize"));
+    m_closeButton->setAccessibleName(tr("Close"));
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(8, 0, 0, 0);

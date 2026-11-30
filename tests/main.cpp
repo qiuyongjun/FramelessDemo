@@ -344,9 +344,12 @@ int main(int argc, char *argv[])
     app.processEvents();
 
     check("dialog bar max disabled", dialogBar->isMaximizeEnabled() ? 0 : 1, 1);
-    check("dialog bar max hidden", dialogBar->maximizeButton()->isVisible() ? 0 : 1, 1);
-    check("dialog bar min hidden", dialogBar->minimizeButton()->isVisible() ? 0 : 1, 1);
-    check("dialog bar close visible", dialogBar->closeButton()->isVisible() ? 1 : 0, 1);
+    // 用 isHidden() 而不是 isVisible()：后者要求整条父链已映射，show() 之后
+    // processEvents() 不保证完成映射，窗口管理器繁忙时会偶发返回 false，
+    // 让这三条断言随机失败。这里验证的是"是否被显式隐藏"，与映射时序无关。
+    check("dialog bar max hidden", dialogBar->maximizeButton()->isHidden() ? 1 : 0, 1);
+    check("dialog bar min hidden", dialogBar->minimizeButton()->isHidden() ? 1 : 0, 1);
+    check("dialog bar close visible", dialogBar->closeButton()->isHidden() ? 0 : 1, 1);
     dialog.close();
 
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);

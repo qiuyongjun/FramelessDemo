@@ -22,6 +22,8 @@
 
 ### 修复
 
+- 共享库构建下示例与测试启动即失败（`0xc0000135`，状态码含义为找不到 DLL）：
+  构建后把 `WinFrameless.dll` 拷到各可执行文件目录；CI 增加一轮 `BUILD_SHARED_LIBS=ON`
 - README 接入示例补 `install()` 判空：窗口已显示时 `install()` 返回 `nullptr`，
   原示例直接解引用会崩溃
 - 英文 README 兼容性表格表头错位：`Windows` → `Window types`

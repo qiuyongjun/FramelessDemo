@@ -48,6 +48,8 @@ public:
 
     // 置灰最大化按钮（不接受点击、不画悬停）。窗口不可最大化时由
     // FramelessWindow 自动同步；单独使用本控件时也可手动调用。
+    // 注意：经 FramelessWindow::attach() 接管后，setResizable() / setAeroEnabled()
+    // 会按窗口状态重新覆盖本值，此时以 helper 为准。
     void setMaximizeEnabled(bool enabled);
     bool isMaximizeEnabled() const;
 

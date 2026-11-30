@@ -41,3 +41,6 @@ add_executable(WinFramelessDemo WIN32
 target_include_directories(WinFramelessDemo PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(WinFramelessDemo PRIVATE WinFrameless::WinFrameless)
+
+# 共享库构建时把 DLL 拷到 exe 同目录，否则运行即 0xc0000135。
+winframeless_copy_runtime_deps(WinFramelessDemo)

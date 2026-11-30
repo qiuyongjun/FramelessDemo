@@ -6,18 +6,27 @@ on:
 
 jobs:
   build-and-test:
+    name: Qt ${{ matrix.qt }} (shared=${{ matrix.shared }})
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       # Qt 5 与 Qt 6 走的是不同分支（原生消息签名、模版辅助函数、DPI 默认值），
       # 只测新版会让 README 里的兼容性声明失去依据，故两版都构建。
+      # 共享库只在 Qt 6 上验证一轮：导入/导出声明与 Qt 版本无关，但运行期
+      # 找不到 DLL（0xc0000135）这类问题必须有回归。
+      # 注意 shared 必须带引号：YAML 会把裸 ON/OFF 解析成布尔值。
       matrix:
         include:
           - qt: '6.9.3'
             arch: win64_msvc2022_64
+            shared: 'OFF'
+          - qt: '6.9.3'
+            arch: win64_msvc2022_64
+            shared: 'ON'
           - qt: '5.15.2'
             arch: win64_msvc2019_64
+            shared: 'OFF'
     steps:
       - uses: actions/checkout@v4
 
@@ -33,15 +42,15 @@ jobs:
           arch: ${{ matrix.arch }}
           cache: true
 
-      # Ninja 单配置生成器：与本地验证过的构建路径一致，也避免 VS 生成器
-      # 在多配置下的行为差异（Qt5 的 IMPORTED 配置解析尤其容易出问题）。
+      # 直接使用仓库里的 msvc 预设：本地用户与 CI 走同一条配置路径，
+      # 预设漂移（变量名、生成器、构建目录）会在 CI 立刻暴露，而不是等用户踩到。
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+        run: cmake --preset msvc -DBUILD_SHARED_LIBS=${{ matrix.shared }}
 
       - name: Build library, tests and demo
         shell: pwsh
         run: |
-          $output = cmake --build build 2>&1 | Out-String
+          $output = cmake --build --preset msvc 2>&1 | Out-String
           Write-Host $output
           if ($LASTEXITCODE -ne 0) {
             # 构建日志只对登录用户可见；把关键错误行转成 annotation，
@@ -54,7 +63,7 @@ jobs:
           }
 
       - name: Run tests
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --preset msvc
 
       # 演示程序另走 qmake：.pri 与 CMakeLists 是两份独立配置，只测 CMake
       # 会让 qmake 用户拿到坏掉的集成入口。
