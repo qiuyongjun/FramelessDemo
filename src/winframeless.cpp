@@ -479,6 +479,18 @@ void FramelessWindow::updateMaximizedMargins(bool maximized, unsigned int dpi)
     // 因此：最大化时只补边框（排除 WS_CAPTION，否则标题栏高度也被计入，
     // 顶部会垫出空白条）；非最大化/全屏时撤掉补偿。
     ensureBaseMargins();
+
+    // 宿主可能绕过本类直接改边距（运行时调布局很常见）：把当前值当作新的基线，
+    // 否则最大化/还原时会用旧基线覆盖它，表现为"边距设置莫名其妙失效"。
+    {
+        const QMargins current = m_owner->contentsMargins();
+        if (current != m_margins + m_frames) {
+            const QMargins adopted = current - m_frames;
+            m_margins = QMargins(qMax(0, adopted.left()), qMax(0, adopted.top()),
+                                 qMax(0, adopted.right()), qMax(0, adopted.bottom()));
+        }
+    }
+
     if (maximized && !m_owner->isFullScreen()) {
         // 用 internalWinId：这里不需要（也不应该）为尚未创建的窗口强建原生句柄。
         HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());

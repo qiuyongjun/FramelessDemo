@@ -209,6 +209,20 @@ int main(int argc, char *argv[])
     check("restore on resize off", IsZoomed(hwnd) ? 1 : 0, 0);
     check("margins restored", window.contentsMargins() == QMargins() ? 1 : 0, 1);
 
+    // 绕过 helper 直接改边距：最大化/还原不得用旧基线把它覆盖掉。
+    window.setContentsMargins(6, 6, 6, 6);
+    SendMessage(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+    QThread::msleep(400);
+    app.processEvents();
+    check("external margins survive maximize",
+          window.contentsMargins() != QMargins() ? 1 : 0, 1);
+
+    SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+    QThread::msleep(400);
+    app.processEvents();
+    check("external margins adopted",
+          window.contentsMargins() == QMargins(6, 6, 6, 6) ? 1 : 0, 1);
+
     helper.setResizable(true);
 
     // install()：自设窗口标志、重复调用幂等、随 owner 一起销毁。
