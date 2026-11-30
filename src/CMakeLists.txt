@@ -31,6 +31,10 @@ else()
     endif()
 endif()
 
+# Qt 的 imported target 只在 find_package 所在的目录可见，示例目录拿不到
+# TARGET Qt6::Widgets；用 cache 变量把主版本传出去。
+set(WINFRAMELESS_QT_MAJOR ${WINFRAMELESS_QT_MAJOR} CACHE INTERNAL "Qt major version used by WinFrameless" FORCE)
+
 add_library(WinFrameless STATIC
     winframeless.cpp
     winframeless.h

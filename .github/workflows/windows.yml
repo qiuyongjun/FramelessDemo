@@ -41,16 +41,14 @@ jobs:
       - name: Build library, tests and demo
         shell: pwsh
         run: |
-          $output = cmake --build build --verbose 2>&1 | Out-String
+          $output = cmake --build build 2>&1 | Out-String
           Write-Host $output
           if ($LASTEXITCODE -ne 0) {
             # 构建日志只对登录用户可见；把关键错误行转成 annotation，
             # 匿名也能看到失败原因。
-            Write-Host "::error::cmake $((cmake --version) -split "`n" | Select-Object -First 1)"
-            Write-Host "::error::QT_ROOT_DIR=$env:QT_ROOT_DIR Qt5_DIR=$env:Qt5_DIR"
             $output -split "`n" |
-              Where-Object { $_ -match 'error|FAILED|uic|Automatic|Qt5|cl\.exe' } |
-              Select-Object -First 25 |
+              Where-Object { $_ -match 'error|FAILED' } |
+              Select-Object -First 15 |
               ForEach-Object { Write-Host "::error::$($_.Trim())" }
             exit 1
           }
