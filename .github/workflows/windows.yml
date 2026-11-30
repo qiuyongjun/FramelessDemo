@@ -39,7 +39,19 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
       - name: Build library, tests and demo
-        run: cmake --build build
+        shell: pwsh
+        run: |
+          $output = cmake --build build 2>&1 | Out-String
+          Write-Host $output
+          if ($LASTEXITCODE -ne 0) {
+            # 构建日志只对登录用户可见；把关键错误行转成 annotation，
+            # 匿名也能看到失败原因。
+            $output -split "`n" |
+              Where-Object { $_ -match 'error|FAILED|错误' } |
+              Select-Object -First 10 |
+              ForEach-Object { Write-Host "::error::$($_.Trim())" }
+            exit 1
+          }
 
       - name: Run tests
         run: ctest --test-dir build --output-on-failure
