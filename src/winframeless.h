@@ -60,13 +60,18 @@ public:
     // 必须在 window->show() 之前调用；重复调用返回同一个实例。
     // 窗口已显示时不做任何修改，输出警告并返回 nullptr（改标志会重建原生窗口）。
     // 与"作为成员"二选一：成员写法要求本对象先于 owner 析构。
-    static FramelessWindow *install(QWidget *window);
+    // 非 Windows 平台仍会设置无边框标志，但没有原生拖动、缩放与阴影；
+    // 需要原生行为时先用 isSupported() 判断。返回值不应忽略，故标记 Q_REQUIRED_RESULT。
+    Q_REQUIRED_RESULT static FramelessWindow *install(QWidget *window);
 
-    // 绑定标题栏。若标题栏是 winframeless::TitleBar，会自动接管它的最大化按钮
-    // 与悬停反馈；手动 setMaximizeButton() 设置的按钮保持不变。
+    // 注册调用方提供的标题栏控件，库不会创建 UI。titleBar 必须是宿主窗口内的
+    // QWidget，其空白区域与 QLabel 会成为拖动/双击最大化区域，通常放在窗口顶部。
+    // 若标题栏是 winframeless::TitleBar，会自动接管它的最大化按钮与悬停反馈；
+    // 普通标题栏保留手动 setMaximizeButton() 设置的按钮。
     void attach(QWidget *titleBar);
 
     // 显式指定最大化按钮；maximizeButton 传 nullptr 表示清除已设置的按钮。
+    // 按钮建议放在标题栏内；库只要求它是宿主窗口内的控件。
     void attach(QWidget *titleBar, QWidget *maximizeButton);
 
     // 设置是否可以通过鼠标调整窗口大小。

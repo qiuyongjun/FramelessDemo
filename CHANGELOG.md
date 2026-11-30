@@ -2,6 +2,18 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 变更
+
+- `FramelessWindow::install()` 标记 `Q_REQUIRED_RESULT`，忽略返回值会在支持的编译器上产生警告
+
+### 文档
+
+- README 保留完整接入方式（CMake / qmake / 源码、两种窗口写法、标题栏）
+- 支持矩阵、API、FAQ 与构建说明归档到 `docs/reference.md`
+- 明确非 Windows 平台的 `install()` 行为与标题栏交互控件的拖动规则
+
 ## [1.3.0] - 2026-11-30
 
 ### 新增

@@ -4,7 +4,9 @@
 
 English | [中文](README.md)
 
-A frameless-window library for Qt on Windows. Zero third-party dependencies. It gives existing `QMainWindow`, `QDialog` and `QWidget` windows a native-looking frameless shell while keeping system drag, eight-direction resize, the DWM shadow, Aero Snap and Windows 11 Snap Layouts.
+A frameless-window library for Qt on Windows. It gives existing `QMainWindow`, `QDialog` and `QWidget` windows a native-looking frameless shell while keeping system drag, eight-direction resize, the DWM shadow, Aero Snap and Windows 11 Snap Layouts.
+
+Zero third-party dependencies, Qt 5.9+ / Qt 6, MIT.
 
 ![Three demo windows](docs/images/demo-windows.png)
 
@@ -19,48 +21,19 @@ A frameless-window library for Qt on Windows. Zero third-party dependencies. It 
 | Window types | `QWidget` only (`QMainWindow` / `QDialog` / `QWidget`); **QML is not supported** |
 | Compiler | MSVC 2015+; MinGW builds, but is not covered by CI |
 
-It compiles on other platforms, but the frameless enhancements are Windows-only. Use `winframeless::FramelessWindow::isSupported()` to check.
+Other platforms compile, but the enhancements are Windows-only; check `winframeless::FramelessWindow::isSupported()`. CI runs MSVC 2022 with Qt 5.15 and 6.9 against the library, examples, ctest and the qmake project.
 
-CI covers MSVC 2022 with Qt 5.15 and 6.9, including the library, examples, ctest and both build paths. Qt 5.9 and MinGW are compatibility targets without continuous regression — please include your compiler version in any issue.
+## Integration
 
-## Features
+Pick one way to bring the library into your project. FetchContent is recommended for new projects; `add_subdirectory`, qmake or copying the sources work for existing or offline setups.
 
-- **Frameless windows** that keep the DWM shadow and window animations
-- **Ready-made title bar**: `TitleBar` ships the icon, title, minimize/maximize/close buttons and hover feedback
-- **Drag & maximize**: drag the title bar, double-click or click the button, with Win11 Snap Layouts
-- **Eight-direction resize** from any edge or corner
-- **Maximized margin compensation** so content is never clipped
-- **High-DPI aware** across monitors with different scale factors
-- **Aero Snap**: screen-edge snapping and `Win + Arrow` work as usual
-- **No third-party dependencies**: Qt and Windows system libraries only
+> Do not want to choose? Use option 1 for a new project, style A for window wiring, and `TitleBar` if you do not have a title bar.
 
-## Build
+CMake integration requires 3.16+; `CMakePresets.json` in this repository requires 3.21+.
 
-```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt install dir>
-cmake --build build
-ctest --test-dir build -C Release
-```
+### 1. CMake FetchContent (recommended)
 
-Or use the preset (requires CMake 3.21+; run it in a VS developer prompt with `QT_ROOT_DIR` pointing at your Qt kit):
-
-```bash
-cmake --preset msvc
-cmake --build --preset msvc
-ctest --preset msvc
-```
-
-The preset builds into `build/msvc`, so its outputs live there (e.g. `build/msvc/examples/dialog/WinFramelessDialog.exe`).
-
-Outputs of a manual build (`cmake -S . -B build`): `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/examples/dialog/WinFramelessDialog.exe`, `build/tests/WinFramelessTests.exe`.
-
-qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`), or open `examples/demo/demo.pro` in Qt Creator.
-
-## Integrate
-
-### CMake
-
-FetchContent is recommended (replace the URL with this repository):
+Best for new projects; CMake fetches and builds the dependency automatically:
 
 ```cmake
 include(FetchContent)
@@ -72,32 +45,76 @@ FetchContent_MakeAvailable(winframeless)
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
 ```
 
-`add_subdirectory(path/to/WinFrameless)` is equivalent for a local checkout; after installing, `find_package(WinFrameless REQUIRED)` also works. Install with `cmake --install build --prefix <dir>`, which only takes effect when `WINFRAMELESS_INSTALL` is `ON`.
+### 2. add_subdirectory
+
+Use this when the repository is already local or included as a git submodule:
+
+```cmake
+add_subdirectory(path/to/WinFrameless)
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
+```
 
 When consumed as a subdirectory, examples, tests and install rules are off by default. Turn them on with `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS` / `WINFRAMELESS_INSTALL`.
 
-### Build options
+### 3. find_package
 
-| Option | Default | Purpose |
-|--------|---------|---------|
-| `BUILD_SHARED_LIBS` | `OFF` | Builds a DLL when `ON`; public headers switch to import/export declarations |
-| `WINFRAMELESS_INSTALL` | `ON` for top-level only | Registers `install()` rules; off when consumed as a subdirectory |
-| `WINFRAMELESS_BUILD_EXAMPLES` | `ON` for top-level only | Builds the three examples |
-| `WINFRAMELESS_BUILD_TESTS` | `ON` for top-level only | Builds and registers the ctest cases |
+Use this when the library is installed into a system or custom prefix and shared by multiple projects. Run the install from the library checkout with `WINFRAMELESS_INSTALL` enabled:
 
-### qmake
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt install dir> -DWINFRAMELESS_INSTALL=ON
+cmake --build build
+cmake --install build --prefix <install dir>
+```
+
+Consumer side:
+
+```cmake
+find_package(WinFrameless REQUIRED)
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
+```
+
+### 4. qmake
+
+The `.pri` adds sources, include paths, system libraries and UTF-8 compile options:
 
 ```qmake
 include(path/to/src/winframeless.pri)
 ```
 
+### 5. Copy the sources
+
+Add the headers and cpp files under `src/` to your project and link `dwmapi` and `user32`.
+
 ## Wiring a window
+
+First, what the two calls do:
+
+| Call | Responsibility |
+|------|----------------|
+| `install(window)` | Removes the system frame, sets window flags, hooks native messages, handles maximized margins and DPI; creates no UI |
+| `attach(titleBar, maxButton)` | Registers your title-bar widget and maximize button; blank areas and `QLabel`s become the drag region, and the button becomes the system maximize button |
+
+`ui->titleBar` is not a special widget — it is the plain `QWidget` you place in the window; `ui->btnMax` is a button inside it. The library does not create them unless you use the built-in `TitleBar`.
+
+Typical structure:
+
+```text
+QMainWindow
+└─ centralWidget
+   └─ QVBoxLayout
+      ├─ titleBar (QWidget, usually fixed height 32)
+      │  ├─ icon / title QLabel
+      │  └─ minimize / maximize / close buttons
+      └─ content
+```
+
+Both must be inside the host window. `titleBar` can be anywhere, but only its blank areas and `QLabel`s become the drag region; interactive controls stay clickable, and decorative custom widgets need `addDragWidget()`. It usually sits at the top. Keep `btnMax` inside the title bar; placing it in the content area still hits, but that area is then treated as a system caption button and is not recommended.
 
 Pick one of two styles.
 
-### A. `install()` (recommended)
+### A. install() (recommended)
 
-Call it in the constructor, before `show()`:
+Call it in the window constructor, before `show()`:
 
 ```cpp
 #include <winframeless.h>
@@ -112,6 +129,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 ```
 
 `install()` adds `Qt::FramelessWindowHint`, `Qt::WindowSystemMenuHint` and, for `QWidget` subclasses, `Qt::Window`. The helper is owned by the window, so no extra member is needed; repeated calls return the same instance.
+
+**Timing matters**: `install()` must run before `show()`. Changing window flags on a visible window destroys and recreates the native window, so the library returns `nullptr` and leaves the window untouched.
 
 ### B. As a member
 
@@ -137,7 +156,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
 
 Labels (`QLabel`) in the title bar are draggable automatically; buttons stay clickable. Native messages and window events are handled by the helper — no `nativeEvent()` or `event()` override is needed.
 
-### Ready-made title bar
+## Title bar
+
+### Ready-made title bar (optional)
 
 If you do not want to build one, use `TitleBar`:
 
@@ -146,23 +167,40 @@ If you do not want to build one, use `TitleBar`:
 
 auto *bar = new winframeless::TitleBar(this);
 bar->setTitle(QStringLiteral("My App"));
-helper->attach(bar);   // wires the maximize button, hover feedback and maximizeRequested
+helper->attach(bar);   // helper comes from install()
 ```
 
-The icon defaults to the host window's `windowIcon()`. All colors come from `QPalette`, so a dark title bar only needs a palette — no stylesheet. Long titles are elided, and the maximize glyph follows the window state.
+Add it to the top of the window layout (`layout->addWidget(bar)`). The icon, title, minimize/maximize/close buttons and hover feedback are included; all colors come from `QPalette`, so a dark title bar only needs a palette.
 
 A fixed-size dialog usually only needs the close button:
 
 ```cpp
+helper->setResizable(false);
 bar->setMinimizeButtonVisible(false);
 bar->setMaximizeButtonVisible(false);
 ```
 
-When the window cannot maximize (`setResizable(false)` or Aero off), the maximize button is disabled automatically instead of remaining a dead key. See [`examples/dialog`](examples/dialog) for a runnable version.
+When the window cannot maximize (`setResizable(false)` or Aero off), the maximize button is disabled automatically instead of remaining a dead key.
 
-### Complete minimal example
+### Custom title bar
 
-No `.ui` file required — one window plus a `TitleBar`, matching [`examples/minimal`](examples/minimal):
+Any `QWidget` can be the title bar, but it must be a child of the host window; otherwise hit testing will not work. Pass the maximize button explicitly with the two-argument `attach()`:
+
+```cpp
+helper->attach(ui->titleBar, ui->btnMax);
+```
+
+- `attach(titleBar)`: a `TitleBar` is wired automatically; a plain title bar keeps any button already set via `setMaximizeButton()`.
+- `attach(titleBar, maxButton)`: sets the maximize button explicitly; `nullptr` clears it.
+- Blank title-bar space and `QLabel`s drag; `QAbstractButton`, `QLineEdit`, `QComboBox`, `QTabBar` and other interactive controls stay clickable and do not drag.
+- Add purely decorative custom widgets with `addDragWidget()`; do not add interactive controls or their clicks will be taken over by dragging.
+- The maximize button lives in the system-owned non-client area, so Qt receives no Enter/Leave; listen to `maximizeButtonHoverChanged` if you need hover visuals.
+
+See [`examples/demo`](examples/demo) for a runnable version.
+
+## Complete minimal example
+
+No `.ui` file required — one window plus a `TitleBar`:
 
 ```cpp
 #include <winframeless.h>
@@ -179,6 +217,8 @@ int main(int argc, char *argv[])
 
     QWidget window;
     auto *helper = winframeless::FramelessWindow::install(&window);
+    if (!helper)
+        return 1;
 
     auto *titleBar = new winframeless::TitleBar(&window);
     titleBar->setTitle(QStringLiteral("Hello Frameless"));
@@ -199,45 +239,45 @@ int main(int argc, char *argv[])
 }
 ```
 
-A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable automatically and buttons stay clickable.
+This matches [`examples/minimal`](examples/minimal). To build and run it, see [Build](#build).
 
-## API
+## Build
 
-| API | Purpose |
-|-----|---------|
-| `install(window)` | Sets the window flags and returns a window-owned helper; idempotent, returns `nullptr` if the window is already visible |
-| `TitleBar` | Ready-made title bar: icon, title, three caption buttons, hover and maximize glyph |
-| `TitleBar` buttons | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
-| `attach(titleBar)` | Binds the title bar; a `TitleBar` is wired automatically, a plain one keeps any button already set |
-| `attach(titleBar, maxButton)` | Explicit maximize button; only here does `nullptr` clear it |
-| `setResizable(bool)` | Enables resize; disabling also removes maximize semantics |
-| `setAeroEnabled(bool)` | Master switch for the system shadow and maximize semantics |
-| `setResizeBorderWidth(int)` | Resize hit area in logical pixels, default 4 |
-| `toggleMaximized()` | Maximize/restore through system semantics |
-| `isSupported()` | Whether enhancements are active on this platform |
-| `maximizeButtonHoverChanged(bool)` | Hover changes on the maximize button (system-owned area; draw it yourself) |
-| `WINFRAMELESS_VERSION` | Compile-time version, comparable with `WINFRAMELESS_VERSION_CHECK(major, minor, patch)` |
+```bash
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt install dir>
+cmake --build build
+ctest --test-dir build -C Release --output-on-failure
+```
 
-## FAQ
+Or use the preset (requires CMake 3.21+; run it in a VS developer prompt with `QT_ROOT_DIR` pointing at your Qt kit):
 
-**No hover highlight on the maximize button?** The system owns that area. Listen to `maximizeButtonHoverChanged` and paint the hover state yourself.
+```bash
+cmake --preset msvc
+cmake --build --preset msvc
+ctest --preset msvc
+```
 
-**An 8px border appears when maximized?** Set the top-level window background to the same color as the title bar.
+The preset builds into `build/msvc`; a manual build puts the library in `build/src` and the examples under `build/examples`. qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`).
 
-**No shadow, or maximize does not work?** Aero may be disabled, or DWM composition is off.
+## Build options
 
-**The title bar does not drag?** Check, in order: `attach()` is called after `setupUi()`; the title bar belongs to the host window; it is not an interactive widget such as a button (use `addDragWidget()` to opt one in explicitly).
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `BUILD_SHARED_LIBS` | `OFF` | Builds a DLL when `ON`; public headers switch to import/export declarations |
+| `WINFRAMELESS_INSTALL` | `ON` for top-level only | Registers `install()` rules; off when consumed as a subdirectory |
+| `WINFRAMELESS_BUILD_EXAMPLES` | `ON` for top-level only | Builds the three examples |
+| `WINFRAMELESS_BUILD_TESTS` | `ON` for top-level only | Builds and registers the ctest cases |
 
-**Does it work with QML?** No. Only QWidget windows are supported.
+## Boundaries
 
-**Other platforms?** It compiles, but enhancements are Windows-only.
+- **Windows + QWidget only**; QML / `QQuickWindow` is not supported
+- `install()` must be called before `show()`; it returns `nullptr` for a visible window
+- Only blank title-bar space and `QLabel`s drag; buttons, inputs and other interactive controls stay clickable
+- Other platforms compile, but there is no native drag, resize or shadow
+- Qt 5 needs a `PerMonitorV2` manifest for cross-monitor DPI
 
-**Qt 5 cross-monitor DPI does not work?** Embed a `PerMonitorV2` manifest in the executable.
+## Docs
 
-## More
-
-- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore, `install()` lifetime and `TitleBar` wiring. CI also builds the demo, minimal, dialog and the qmake project
-- Examples: [minimal](examples/minimal) (two-line setup), [dialog](examples/dialog) (fixed-size dialog), [demo](examples/demo) (hand-built title bar and runtime switches)
-- [Manual regression checklist](docs/regression-checklist.md)
-- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
-- License: [MIT](LICENSE)
+- [Reference](docs/reference.md) (Chinese): compatibility, support matrix, API, FAQ, build and tests
+- [Examples](examples): minimal, dialog, demo
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)

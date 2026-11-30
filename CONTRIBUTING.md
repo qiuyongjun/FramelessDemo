@@ -24,8 +24,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## 改动约定
 
-- **行为变了，文档必须同一个提交里跟上**：README、头文件注释、`docs/regression-checklist.md`
-  三处任一受影响都要改。
+- **行为变了，文档必须同一个提交里跟上**：README、`docs/reference.md`、头文件注释、
+  `docs/regression-checklist.md` 任一受影响都要改。
 - 涉及命中测试、窗口样式位、边距逻辑的改动，请按 `docs/regression-checklist.md`
   手工过一遍；自动化测试覆盖不到 DPI 与多屏组合。
 - 注释写"为什么"，不写"是什么"。DWM 的坑（`WM_NCCALCSIZE`、DPI 换算、`WS_THICKFRAME`
