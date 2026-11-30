@@ -16,6 +16,14 @@ option(WINFRAMELESS_BUILD_TESTS "Build the WinFrameless tests"
 
 add_subdirectory(src)
 
+# 源码（含示例与测试）里有中文字面量：所有目标统一按 UTF-8 解析。库自身在
+# src/CMakeLists.txt 里也带一份，保证被单独 add_subdirectory 时同样正确。
+if(MSVC)
+    add_compile_options(/utf-8)
+elseif(MINGW)
+    add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
+endif()
+
 if(WINFRAMELESS_BUILD_EXAMPLES)
     add_subdirectory(examples/demo)
     add_subdirectory(examples/minimal)

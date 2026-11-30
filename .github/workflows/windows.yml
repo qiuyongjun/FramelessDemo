@@ -33,14 +33,16 @@ jobs:
           arch: ${{ matrix.arch }}
           cache: true
 
+      # Ninja 单配置生成器：与本地验证过的构建路径一致，也避免 VS 生成器
+      # 在多配置下的行为差异（Qt5 的 IMPORTED 配置解析尤其容易出问题）。
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
       - name: Build library, tests and demo
-        run: cmake --build build --config Release
+        run: cmake --build build
 
       - name: Run tests
-        run: ctest --test-dir build -C Release --output-on-failure
+        run: ctest --test-dir build --output-on-failure
 
       # 演示程序另走 qmake：.pri 与 CMakeLists 是两份独立配置，只测 CMake
       # 会让 qmake 用户拿到坏掉的集成入口。
