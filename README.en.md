@@ -16,7 +16,7 @@ A frameless-window library for Qt on Windows. Zero third-party dependencies. It 
 |------|-------|
 | Platform | Windows 10/11; Qt 5 builds can go down to Windows 7 |
 | Qt | Qt 5.9+ / Qt 6, C++11 and later |
-| Windows | `QWidget` only (`QMainWindow` / `QDialog` / `QWidget`); **QML is not supported** |
+| Window types | `QWidget` only (`QMainWindow` / `QDialog` / `QWidget`); **QML is not supported** |
 | Compiler | MSVC 2015+; MinGW builds, but is not covered by CI |
 
 It compiles on other platforms, but the frameless enhancements are Windows-only. Use `winframeless::FramelessWindow::isSupported()` to check.
@@ -42,7 +42,7 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-Or use the preset (run it in a VS developer prompt with `QT_ROOT_DIR` pointing at your Qt kit):
+Or use the preset (requires CMake 3.21+; run it in a VS developer prompt with `QT_ROOT_DIR` pointing at your Qt kit):
 
 ```bash
 cmake --preset msvc
@@ -50,7 +50,9 @@ cmake --build --preset msvc
 ctest --preset msvc
 ```
 
-Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/examples/dialog/WinFramelessDialog.exe`, `build/tests/WinFramelessTests.exe`.
+The preset builds into `build/msvc`, so its outputs live there (e.g. `build/msvc/examples/dialog/WinFramelessDialog.exe`).
+
+Outputs of a manual build (`cmake -S . -B build`): `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/examples/dialog/WinFramelessDialog.exe`, `build/tests/WinFramelessTests.exe`.
 
 qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`), or open `examples/demo/demo.pro` in Qt Creator.
 
@@ -64,15 +66,24 @@ FetchContent is recommended (replace the URL with this repository):
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
-    GIT_TAG v1.2.0)
+    GIT_TAG v1.3.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
 ```
 
-`add_subdirectory(path/to/WinFrameless)` is equivalent for a local checkout; after installing, `find_package(WinFrameless REQUIRED)` also works.
+`add_subdirectory(path/to/WinFrameless)` is equivalent for a local checkout; after installing, `find_package(WinFrameless REQUIRED)` also works. Install with `cmake --install build --prefix <dir>`, which only takes effect when `WINFRAMELESS_INSTALL` is `ON`.
 
-When consumed as a subdirectory, examples and tests are off by default. Turn them on with `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS`.
+When consumed as a subdirectory, examples, tests and install rules are off by default. Turn them on with `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS` / `WINFRAMELESS_INSTALL`.
+
+### Build options
+
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `BUILD_SHARED_LIBS` | `OFF` | Builds a DLL when `ON`; public headers switch to import/export declarations |
+| `WINFRAMELESS_INSTALL` | `ON` for top-level only | Registers `install()` rules; off when consumed as a subdirectory |
+| `WINFRAMELESS_BUILD_EXAMPLES` | `ON` for top-level only | Builds the three examples |
+| `WINFRAMELESS_BUILD_TESTS` | `ON` for top-level only | Builds and registers the ctest cases |
 
 ### qmake
 
@@ -95,7 +106,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     auto *helper = winframeless::FramelessWindow::install(this);
     ui->setupUi(this);
-    helper->attach(ui->titleBar, ui->btnMax);
+    if (helper)   // install() refuses and returns nullptr when the window is already visible
+        helper->attach(ui->titleBar, ui->btnMax);
 }
 ```
 
@@ -193,7 +205,7 @@ A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable a
 
 | API | Purpose |
 |-----|---------|
-| `install(window)` | Sets the window flags and returns a window-owned helper; idempotent |
+| `install(window)` | Sets the window flags and returns a window-owned helper; idempotent, returns `nullptr` if the window is already visible |
 | `TitleBar` | Ready-made title bar: icon, title, three caption buttons, hover and maximize glyph |
 | `TitleBar` buttons | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
 | `attach(titleBar)` | Binds the title bar; a `TitleBar` is wired automatically, a plain one keeps any button already set |

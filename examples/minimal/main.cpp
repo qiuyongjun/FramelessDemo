@@ -18,6 +18,8 @@ int main(int argc, char *argv[])
 
     // 两行接入：install 负责窗口标志与生命周期，attach 负责标题栏与三键。
     auto *helper = winframeless::FramelessWindow::install(&window);
+    if (!helper)   // 窗口已显示时 install() 会拒绝；示例里在 show() 之前调用，正常不会走到
+        return 1;
     auto *titleBar = new winframeless::TitleBar(&window);
     titleBar->setTitle(QStringLiteral("WinFrameless — minimal example"));
     helper->attach(titleBar);

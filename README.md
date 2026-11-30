@@ -42,7 +42,7 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-或者用预设（在 VS 开发者命令行中，先把 `QT_ROOT_DIR` 指向 Qt 套件目录）：
+或者用预设（要求 CMake 3.21+，在 VS 开发者命令行中运行，先把 `QT_ROOT_DIR` 指向 Qt 套件目录）：
 
 ```bash
 cmake --preset msvc
@@ -50,7 +50,9 @@ cmake --build --preset msvc
 ctest --preset msvc
 ```
 
-产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/examples/minimal/WinFramelessMinimal.exe`、`build/examples/dialog/WinFramelessDialog.exe`、`build/tests/WinFramelessTests.exe`。
+预设的构建目录是 `build/msvc`，产物也在该目录下，例如 `build/msvc/examples/dialog/WinFramelessDialog.exe`。
+
+手工构建（`cmake -S . -B build`）的产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/examples/minimal/WinFramelessMinimal.exe`、`build/examples/dialog/WinFramelessDialog.exe`、`build/tests/WinFramelessTests.exe`。
 
 qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw32-make`），也可以用 Qt Creator 打开 `examples/demo/demo.pro`。
 
@@ -64,15 +66,24 @@ qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw3
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
-    GIT_TAG v1.2.0)
+    GIT_TAG v1.3.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
 ```
 
-本仓库就在本地时，`add_subdirectory(path/to/WinFrameless)` 等价；安装后也可以用 `find_package(WinFrameless REQUIRED)` 配合 `WinFrameless::WinFrameless`。
+本仓库就在本地时，`add_subdirectory(path/to/WinFrameless)` 等价；安装后也可以用 `find_package(WinFrameless REQUIRED)` 配合 `WinFrameless::WinFrameless`。安装命令是 `cmake --install build --prefix <安装目录>`，仅当 `WINFRAMELESS_INSTALL` 为 `ON` 时有效。
 
-作为子目录接入时默认不构建示例与测试，需要时显式打开 `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS`。
+作为子目录接入时默认不构建示例与测试，也不注册安装规则；需要时显式打开 `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS` / `WINFRAMELESS_INSTALL`。
+
+### 构建选项
+
+| 选项 | 默认 | 作用 |
+|------|------|------|
+| `BUILD_SHARED_LIBS` | `OFF` | `ON` 时构建 DLL，公开头文件自动切换导入/导出声明 |
+| `WINFRAMELESS_INSTALL` | 仅顶层工程为 `ON` | 是否注册 `install()` 规则；作为子目录接入时默认关闭 |
+| `WINFRAMELESS_BUILD_EXAMPLES` | 仅顶层工程为 `ON` | 构建三个示例 |
+| `WINFRAMELESS_BUILD_TESTS` | 仅顶层工程为 `ON` | 构建并注册 ctest 用例 |
 
 ### qmake
 
@@ -95,7 +106,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     auto *helper = winframeless::FramelessWindow::install(this);
     ui->setupUi(this);
-    helper->attach(ui->titleBar, ui->btnMax);
+    if (helper)   // 窗口已显示时 install() 会拒绝并返回 nullptr
+        helper->attach(ui->titleBar, ui->btnMax);
 }
 ```
 
@@ -193,7 +205,7 @@ int main(int argc, char *argv[])
 
 | 接口 | 作用 |
 |------|------|
-| `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等 |
+| `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等；窗口已显示时返回 `nullptr` |
 | `TitleBar` | 现成标题栏：图标、标题、三键、悬停与最大化字形，接 `attach()` 即用 |
 | `TitleBar` 按钮 | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
 | `attach(titleBar)` | 绑定标题栏；标题栏是 `TitleBar` 时自动接管其最大化按钮，普通标题栏保留已设按钮 |

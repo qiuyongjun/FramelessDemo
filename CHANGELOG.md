@@ -2,6 +2,31 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-11-30
+
+### 新增
+
+- `BUILD_SHARED_LIBS=ON` 支持：公开头文件通过 `WINFRAMELESS_EXPORT` 切换导入/导出声明，
+  可以构建 DLL；静态库行为不变
+- `WINFRAMELESS_INSTALL` 选项：安装规则默认只在顶层工程生成
+- `examples/dialog`：固定尺寸 `QDialog` 示例（仅关闭键的标题栏）
+- `CMakePresets.json`：`msvc` 预设，含 configure / build / test 三段
+
+### 变更
+
+- **构建行为**：`add_subdirectory` / FetchContent 接入时默认不再注册 `install()` 规则，
+  不再把本库装进消费方的安装树；需要时显式 `-DWINFRAMELESS_INSTALL=ON`
+- `CMakePresets.json` 要求 CMake 3.21+（工程本身仍为 3.16+）
+- CI 的 configure/build/test 改走 `msvc` 预设，与本地共用一条配置路径；
+  构建失败时仍把错误行输出为 annotation
+
+### 修复
+
+- README 接入示例补 `install()` 判空：窗口已显示时 `install()` 返回 `nullptr`，
+  原示例直接解引用会崩溃
+- 英文 README 兼容性表格表头错位：`Windows` → `Window types`
+- 移除误入库的 `aqtinstall.log`，`.gitignore` 增加 `*.log`
+
 ## [1.2.0] - 2026-11-30
 
 ### 新增

@@ -17,6 +17,8 @@ public:
     explicit SettingsDialog(QWidget *parent = nullptr) : QDialog(parent)
     {
         auto *helper = winframeless::FramelessWindow::install(this);
+        if (!helper)   // 窗口已显示时 install() 会拒绝并返回 nullptr
+            return;
         // 固定尺寸对话框：不允许缩放，也就不该有最大化语义。
         helper->setResizable(false);
 
@@ -57,6 +59,7 @@ int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     SettingsDialog dialog;
-    dialog.show();
-    return app.exec();
+    // 走 exec()：Close 按钮连的是 accept()，非模态 show() 下 accept 只隐藏窗口，
+    // 事件循环不会退出，进程会残留在任务管理器里。
+    return dialog.exec();
 }
