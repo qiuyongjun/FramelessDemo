@@ -7,21 +7,46 @@ on:
 jobs:
   build-and-test:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Qt 5 与 Qt 6 走的是不同分支（原生消息签名、模版辅助函数、DPI 默认值），
+      # 只测新版会让 README 里的兼容性声明失去依据，故两版都构建。
+      matrix:
+        include:
+          - qt: '6.9.3'
+            arch: win64_msvc2022_64
+          - qt: '5.15.2'
+            arch: win64_msvc2019_64
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Qt
+      # 先配好 MSVC 环境，再由 install-qt-action 把 Qt 的 bin 前置到 PATH；
+      # 顺序反了，qmake/nmake 会落到系统默认工具链上。
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Qt ${{ matrix.qt }}
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.9.3'
+          version: ${{ matrix.qt }}
+          arch: ${{ matrix.arch }}
           cache: true
 
-      - name: Configure
-        run: cmake -S tests -B build
+      - name: Configure tests
+        run: cmake -S tests -B build-tests
 
-      - name: Build
-        run: cmake --build build --config Release
+      - name: Build tests
+        run: cmake --build build-tests --config Release
 
       - name: Run tests
-        run: .\build\Release\FramelessHelperTests.exe
+        run: .\build-tests\Release\FramelessHelperTests.exe
+
+      # 演示程序走 qmake：缺了这一步，四个 .ui 与 MainWindow/Dialog/Form 的代码
+      # 在 CI 里从未被编译过，UI 与工程文件的回归只能靠人工发现。
+      - name: Build demo (qmake)
+        run: |
+          mkdir build-demo
+          cd build-demo
+          qmake ..\FramelessDemo.pro
+          nmake

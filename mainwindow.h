@@ -29,6 +29,9 @@ private slots:
     void onPopupClicked();
     void onCloseClicked();
     void toggleMaximized();
+    // 最大化按钮在非客户区，Qt 收不到 Enter/Leave，:hover 样式不会生效，
+    // 由 helper 的信号驱动动态属性来模拟悬停反馈。
+    void onMaximizeButtonHoverChanged(bool hovered);
 
 private:
     // 向日志区追加一行操作记录，便于对照每次接口调用。

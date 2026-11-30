@@ -5,6 +5,7 @@
 #include <QList>
 #include <QMargins>
 #include <QObject>
+#include <QPoint>
 #include <QPointer>
 #include <QRect>
 #include <QtGlobal>
@@ -40,6 +41,8 @@ public:
     void attach(QWidget *titleBar, QWidget *maximizeButton = nullptr);
 
     // 设置是否可以通过鼠标调整窗口大小。
+    // 关闭后窗口同时失去最大化语义；若此时正处于最大化，会先走系统语义还原，
+    // 避免窗口停在一个无法再用最大化按钮退出的状态。
     void setResizable(bool resizable);
     bool isResizable() const { return m_resizable; }
 
@@ -73,7 +76,8 @@ public:
     // 窗口不可最大化（可缩放或 Aero 被关闭）时不做任何事。
     void toggleMaximized();
 
-    // 控制系统非客户区和 DWM 阴影。
+    // 控制系统非客户区和 DWM 阴影。关闭 Aero 会同时移除最大化语义，
+    // 若此时正处于最大化，会先还原（与 setResizable(false) 一致）。
     void setAeroEnabled(bool enabled);
     bool isAeroEnabled() const { return m_aeroEnabled; }
 
@@ -115,6 +119,8 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     void syncMaximizeButtonHint();
+    // 最大化语义被关闭时把窗口从最大化状态还原，供 setResizable/setAeroEnabled 调用。
+    void restoreIfCannotMaximize();
     void applyNativeStyle();
     // 惰性采集宿主的内容边距基线：构造函数早于 setupUi，此时读到的边距可能
     // 还不是设计器设置的最终值，故首次应用原生样式时再采集。
@@ -127,6 +133,11 @@ private:
     // 最大化按钮相关：命中判定与悬停状态。
     bool isMaximizeButtonPoint(const QPoint &globalPos) const;
     void updateMaximizeButtonHover(bool inside);
+    // 按下后由 helper 自己持有鼠标捕获：系统默认处理被吞掉后不会再有捕获，
+    // 指针移出窗口再松手就会丢掉 WM_NCLBUTTONUP，按钮将停在按下态。
+    void pressMaximizeButton();
+    void finishMaximizeButtonPress(const QPoint &globalPos);
+    void cancelMaximizeButtonPress();
     void releaseMaximizeButton();
 
 #ifdef Q_OS_WIN
@@ -153,6 +164,7 @@ private:
     bool m_maximizedMarginsApplied;
     bool m_marginsCaptured;
     bool m_maximizeHovered;
+    bool m_maximizePressed;
     bool m_windowFlagWarned;
     QMargins m_margins;
     QMargins m_frames;

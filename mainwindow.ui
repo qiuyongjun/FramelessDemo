@@ -163,7 +163,7 @@ QPushButton:hover { background: #4a4a4a; }</string>
          </property>
          <property name="styleSheet">
           <string notr="true">QPushButton { color: #ffffff; background: transparent; border: none; font-size: 13px; }
-QPushButton:hover { background: #4a4a4a; }</string>
+QPushButton[hovered="true"] { background: #4a4a4a; }</string>
          </property>
          <property name="text">
           <string>□</string>

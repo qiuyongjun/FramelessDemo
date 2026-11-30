@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMargins>
 #include <QPushButton>
 #include <QThread>
 #include <QVBoxLayout>
@@ -42,6 +43,13 @@ long hitTest(QWidget *window, const QPoint &logicalPos)
     return static_cast<long>(SendMessage(reinterpret_cast<HWND>(window->winId()),
                                          WM_NCHITTEST, 0,
                                          screenLParam(window, logicalPos)));
+}
+
+// 客户区消息的 lParam：窗口持有捕获时鼠标消息按客户区投递，坐标是客户区物理像素。
+LPARAM clientLParam(QWidget *window, const QPoint &logicalPos)
+{
+    const qreal dpr = window->devicePixelRatioF();
+    return MAKELPARAM(qRound(logicalPos.x() * dpr), qRound(logicalPos.y() * dpr));
 }
 #endif
 
@@ -151,6 +159,55 @@ int main(int argc, char *argv[])
     QThread::msleep(400);
     app.processEvents();
     check("restore", IsZoomed(hwnd) ? 1 : 0, 0);
+
+    // 双击最大化按钮：第二次按下被 WM_NCLBUTTONDBLCLK 取代，随后的抬起不能
+    // 再触发一次点击，否则会"最大化又还原"。
+    SendMessage(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&window, maxPos));
+    SendMessage(hwnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, screenLParam(&window, maxPos));
+    SendMessage(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, screenLParam(&window, maxPos));
+    SendMessage(hwnd, WM_NCLBUTTONDBLCLK, HTMAXBUTTON, screenLParam(&window, maxPos));
+    SendMessage(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, screenLParam(&window, maxPos));
+    QThread::msleep(400);
+    app.processEvents();
+    check("double click toggles once", IsZoomed(hwnd) ? 1 : 0, 1);
+
+    SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+    QThread::msleep(400);
+    app.processEvents();
+    check("restore after double click", IsZoomed(hwnd) ? 1 : 0, 0);
+
+    // 按下最大化按钮后移到按钮外再松手：不得触发最大化，按钮不能停在按下态。
+    // 该路径依赖 helper 自己建立鼠标捕获，否则抬起消息根本到不了窗口。
+    SendMessage(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&window, maxPos));
+    SendMessage(hwnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, screenLParam(&window, maxPos));
+    check("press captures mouse", GetCapture() == hwnd ? 1 : 0, 1);
+    check("press sets down", maxButton->isDown() ? 1 : 0, 1);
+
+    const QPoint awayPos(60, 16); // 标题栏左侧：仍在窗口内，但不在按钮上
+    SendMessage(hwnd, WM_MOUSEMOVE, 0, clientLParam(&window, awayPos));
+    check("drag off clears hover", hovered ? 1 : 0, 0);
+
+    SendMessage(hwnd, WM_LBUTTONUP, 0, clientLParam(&window, awayPos));
+    QThread::msleep(300);
+    app.processEvents();
+    check("release off no maximize", IsZoomed(hwnd) ? 1 : 0, 0);
+    check("release off clears down", maxButton->isDown() ? 1 : 0, 0);
+    check("release off drops capture", GetCapture() == nullptr ? 1 : 0, 1);
+
+    // 最大化状态下关闭可缩放：必须先还原，否则最大化按钮成为死键。
+    SendMessage(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+    QThread::msleep(400);
+    app.processEvents();
+    check("maximize before resize off", IsZoomed(hwnd) ? 1 : 0, 1);
+    check("maximize applies margins", window.contentsMargins() != QMargins() ? 1 : 0, 1);
+
+    helper.setResizable(false);
+    QThread::msleep(300);
+    app.processEvents();
+    check("restore on resize off", IsZoomed(hwnd) ? 1 : 0, 0);
+    check("margins restored", window.contentsMargins() == QMargins() ? 1 : 0, 1);
+
+    helper.setResizable(true);
 
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -134,6 +134,6 @@ int main(int argc, char *argv[])
 
 ## 更多
 
-- [自动化测试](tests/)：Windows 上构建运行，覆盖命中码、悬停信号、最大化/还原
+- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原；CI 同时编译演示程序
 - [手工回归清单](docs/regression-checklist.md)
 - 许可证：[MIT](LICENSE)

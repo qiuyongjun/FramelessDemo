@@ -24,33 +24,28 @@ DEFINES += QT_DEPRECATED_WARNINGS
 greaterThan(QT_MAJOR_VERSION, 5): CONFIG += c++17
 else: CONFIG += c++11
 
-# MSVC 默认按系统 ANSI 解析源文件，含中文注释/字符串的无 BOM 文件会报
-# C2447/C2001。统一强制以 UTF-8 解析源码与执行字符集，避免编码相关编译错误。
-win32-msvc*:QMAKE_CXXFLAGS += /utf-8
-win32-g++:QMAKE_CXXFLAGS += -finput-charset=UTF-8 -fexec-charset=UTF-8
+# FramelessHelper 的源码、包含路径、系统库与 UTF-8 编译选项统一由 frameless.pri
+# 维护，避免与 CMakeLists 各写一份导致漂移。
+include(FramelessBase/frameless.pri)
 
 SOURCES += \
         main.cpp \
         mainwindow.cpp \
-    FramelessBase/FramelessHelper.cpp \
-    form.cpp \
-    dialog.cpp \
-    demodialog.cpp
+        form.cpp \
+        dialog.cpp \
+        demodialog.cpp
 
 HEADERS += \
         mainwindow.h \
-    FramelessBase/FramelessHelper.h \
-    form.h \
-    dialog.h \
-    demodialog.h
+        form.h \
+        dialog.h \
+        demodialog.h
 
 FORMS += \
         mainwindow.ui \
     form.ui \
     dialog.ui \
     demodialog.ui
-
-win32:LIBS += -ldwmapi -luser32
 
 # Default rules for deployment.
 qnx: target.path = /tmp/$${TARGET}/bin

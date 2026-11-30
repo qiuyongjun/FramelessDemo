@@ -6,12 +6,16 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 # 优先使用 Qt 6；没有时回退到 Qt 5.9+，避免依赖 Qt 5.15 才引入的版本无关包名。
+# 记录实际选中的主版本：导出目标的 INTERFACE_LINK_LIBRARIES 里写死了 Qt6::Widgets
+# 或 Qt5::Widgets，消费端必须按同一版本 find_package，否则会缺目标。
 find_package(Qt6 COMPONENTS Widgets QUIET)
 if(Qt6_FOUND)
     set(FRAMELESSHELPER_QT_TARGET Qt6::Widgets)
+    set(FRAMELESSHELPER_QT_MAJOR 6)
 else()
     find_package(Qt5 5.9 REQUIRED COMPONENTS Widgets)
     set(FRAMELESSHELPER_QT_TARGET Qt5::Widgets)
+    set(FRAMELESSHELPER_QT_MAJOR 5)
 endif()
 
 add_library(FramelessHelper STATIC

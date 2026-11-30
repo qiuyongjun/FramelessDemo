@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QEvent>
+#include <QStyle>
 
 // QStringLiteral 依赖编译器把 u"中文" 直接编为 UTF-16，MSVC2015（cl 19.0）
 // 对 UTF-8 BOM 源码 + u"" 前缀有编码缺陷，会生成乱码码点；
@@ -45,6 +46,8 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
     connect(ui->btnMax, &QPushButton::clicked, this, &MainWindow::toggleMaximized);
     connect(ui->btnClose, &QPushButton::clicked, this, &MainWindow::onCloseClicked);
+    connect(&m_helper, &FramelessHelper::maximizeButtonHoverChanged,
+            this, &MainWindow::onMaximizeButtonHoverChanged);
 
     updateMaximizeButtonState();
     log(u8("就绪：拖动顶部深色标题栏可移动窗口，点 × 关闭。"));
@@ -89,6 +92,15 @@ void MainWindow::onPopupClicked()
 void MainWindow::onCloseClicked()
 {
     close();
+}
+
+void MainWindow::onMaximizeButtonHoverChanged(bool hovered)
+{
+    ui->btnMax->setProperty("hovered", hovered);
+    // 动态属性变化不会触发样式重算，需显式重新抛光一次。
+    ui->btnMax->style()->unpolish(ui->btnMax);
+    ui->btnMax->style()->polish(ui->btnMax);
+    ui->btnMax->update();
 }
 
 void MainWindow::toggleMaximized()

@@ -134,6 +134,6 @@ If the title bar is a `QWidget` with buttons, those buttons also stay clickable 
 
 ## More
 
-- [Automated tests](tests/): build and run on Windows; covers hit-test codes, hover signal, maximize/restore
+- [Automated tests](tests/): built and run on Windows with both Qt 5.15 and Qt 6.9; covers hit-test codes, hover signal, maximize/restore. CI also compiles the demo app
 - [Manual regression checklist](docs/regression-checklist.md)
 - License: [MIT](LICENSE)

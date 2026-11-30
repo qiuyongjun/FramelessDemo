@@ -2,8 +2,11 @@
 
 include(CMakeFindDependencyMacro)
 
-find_package(Qt6 COMPONENTS Widgets QUIET)
-if(NOT Qt6_FOUND)
+# 必须按构建时选中的主版本查找：导出目标引用的是具体的 Qt6::Widgets 或
+# Qt5::Widgets，消费端自己重新探测会在两个版本都安装的机器上选错。
+if(@FRAMELESSHELPER_QT_MAJOR@ EQUAL 6)
+    find_dependency(Qt6 REQUIRED COMPONENTS Widgets)
+else()
     find_dependency(Qt5 5.9 REQUIRED COMPONENTS Widgets)
 endif()
 

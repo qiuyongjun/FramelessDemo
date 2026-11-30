@@ -65,6 +65,18 @@ QPoint qtGlobalPos(QWidget *owner, LPARAM lParam)
                   qRound(GET_Y_LPARAM(lParam) / dpr));
 }
 
+// 窗口持有捕获时鼠标消息按客户区投递，lParam 是客户区物理像素。先 ClientToScreen
+// 换算到屏幕，再复用同一套物理→逻辑换算，避免捕获期间出现两套坐标系。
+QPoint qtGlobalPosFromClient(HWND hwnd, QWidget *owner, LPARAM lParam)
+{
+    POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+    if (!ClientToScreen(hwnd, &pt))
+        return QPoint();
+
+    const qreal dpr = owner->devicePixelRatioF();
+    return QPoint(qRound(pt.x / dpr), qRound(pt.y / dpr));
+}
+
 } // namespace
 #endif
 
@@ -78,6 +90,7 @@ FramelessHelper::FramelessHelper(QWidget *owner) :
     m_maximizedMarginsApplied(false),
     m_marginsCaptured(false),
     m_maximizeHovered(false),
+    m_maximizePressed(false),
     m_windowFlagWarned(false),
     m_frames()
 {
@@ -126,8 +139,10 @@ void FramelessHelper::setAutoDetectDragWidgets(bool enabled)
 void FramelessHelper::setResizable(bool resizable)
 {
     m_resizable = resizable;
-    if (!canMaximize())
+    if (!canMaximize()) {
         updateMaximizeButtonHover(false);
+        restoreIfCannotMaximize();
+    }
     syncMaximizeButtonHint();
     applyNativeStyle();
 }
@@ -181,7 +196,8 @@ void FramelessHelper::setMaximizeButton(QWidget *button)
                  "HTMAXBUTTON 命中不会生效。");
     }
 
-    // 换按钮时清掉旧按钮上的悬停态，避免残留高亮。
+    // 换按钮时清掉旧按钮上的按下/悬停态，避免残留高亮，也避免捕获留在旧按钮上。
+    cancelMaximizeButtonPress();
     updateMaximizeButtonHover(false);
     m_maximizeButton = button;
 }
@@ -189,8 +205,10 @@ void FramelessHelper::setMaximizeButton(QWidget *button)
 void FramelessHelper::setAeroEnabled(bool enabled)
 {
     m_aeroEnabled = enabled;
-    if (!canMaximize())
+    if (!canMaximize()) {
         updateMaximizeButtonHover(false);
+        restoreIfCannotMaximize();
+    }
     syncMaximizeButtonHint();
     applyNativeStyle();
 }
@@ -283,6 +301,25 @@ void FramelessHelper::syncMaximizeButtonHint()
     m_owner->setWindowFlags(updatedFlags);
 }
 
+void FramelessHelper::restoreIfCannotMaximize()
+{
+    // 最大化入口（最大化按钮、双击标题栏、Win+Up）都建立在"可缩放 + Aero"之上，
+    // 两者被关闭后 toggleMaximized() 会直接返回。若窗口此时仍停在最大化状态，
+    // 最大化按钮就成了死键，只能靠拖动标题栏脱身，故先还原再摘除样式位。
+    if (!m_owner || !m_owner->isMaximized())
+        return;
+
+#ifdef Q_OS_WIN
+    // 与 toggleMaximized() 同源：走系统语义。此刻 WS_MAXIMIZEBOX 尚未摘除。
+    if (HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId())) {
+        SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+        return;
+    }
+#endif
+
+    m_owner->showNormal();
+}
+
 void FramelessHelper::applyNativeStyle()
 {
 #ifdef Q_OS_WIN
@@ -340,7 +377,9 @@ void FramelessHelper::applyNativeStyle()
                           &kDwmcpDoNotRound, sizeof(kDwmcpDoNotRound));
 
     ensureBaseMargins();
-    if (m_owner->isMaximized() && !m_owner->isFullScreen()) {
+    // 用原生状态而非 Qt 状态判断：SC_RESTORE 之后 Qt 的 WindowStateChange 尚未派发，
+    // isMaximized() 会短暂滞后，若据此重算边距会把补偿又贴回刚还原的窗口。
+    if (IsZoomed(hwnd) && !m_owner->isFullScreen()) {
         m_maximizedMarginsApplied = false;
         updateMaximizedMargins(true);
     }
@@ -361,7 +400,11 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
     // 顶部会垫出空白条）；非最大化/全屏时撤掉补偿。
     ensureBaseMargins();
     if (maximized && !m_owner->isFullScreen()) {
-        HWND hwnd = reinterpret_cast<HWND>(m_owner->winId());
+        // 用 internalWinId：这里不需要（也不应该）为尚未创建的窗口强建原生句柄。
+        HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+        if (!hwnd)
+            return;
+
         // WM_DPICHANGED 已给出新 DPI 时直接用，否则查窗口所在显示器，
         // 保证框架厚度（物理像素）与换算用的缩放因子处于同一 DPI 空间。
         const UINT windowDpi = dpi > 0 ? dpi : dpiOfWindow(hwnd);
@@ -472,6 +515,54 @@ void FramelessHelper::updateMaximizeButtonHover(bool inside)
     emit maximizeButtonHoverChanged(inside);
 }
 
+void FramelessHelper::pressMaximizeButton()
+{
+    m_maximizePressed = true;
+    // 调用方已确认指针落在按钮内；即便没有前置 WM_NCMOUSEMOVE 也要建立悬停态，
+    // 它是"松手是否算一次点击"的唯一判据。
+    updateMaximizeButtonHover(true);
+    if (QAbstractButton *button = qobject_cast<QAbstractButton *>(m_maximizeButton.data()))
+        button->setDown(true);
+}
+
+void FramelessHelper::finishMaximizeButtonPress(const QPoint &globalPos)
+{
+    m_maximizePressed = false;
+
+    // 以本次消息自带的坐标判定松手位置：中间没有移动消息时也不会沿用旧悬停态。
+    updateMaximizeButtonHover(isMaximizeButtonPoint(globalPos));
+    releaseMaximizeButton();
+
+#ifdef Q_OS_WIN
+    // 捕获是自己加的，必须自己还；否则后续鼠标输入会一直被本窗口截获。
+    if (m_owner) {
+        HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+        if (hwnd && GetCapture() == hwnd)
+            ReleaseCapture();
+    }
+#endif
+}
+
+void FramelessHelper::cancelMaximizeButtonPress()
+{
+    if (!m_maximizePressed)
+        return;
+
+    // 捕获被抢走（Alt+Tab、弹出其它窗口）按取消处理：不算点击，也不留下按下态。
+    m_maximizePressed = false;
+    if (QAbstractButton *button = qobject_cast<QAbstractButton *>(m_maximizeButton.data()))
+        button->setDown(false);
+    updateMaximizeButtonHover(false);
+
+#ifdef Q_OS_WIN
+    if (m_owner) {
+        HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+        if (hwnd && GetCapture() == hwnd)
+            ReleaseCapture();
+    }
+#endif
+}
+
 void FramelessHelper::releaseMaximizeButton()
 {
     QWidget *target = m_maximizeButton.data();
@@ -550,7 +641,10 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
 
     switch (msg->message) {
     case WM_NCCALCSIZE:
-        // wParam 为 FALSE 时 lParam 是 RECT，不能按 NCCALCSIZE_PARAMS 解引用。
+        // 返回 0 且不改写矩形即"客户区等于窗口矩形"，这正是无边框方案要的效果：
+        // wParam 为 TRUE 时 lParam 是 NCCALCSIZE_PARAMS（rgrc[0] 进入时即窗口矩形），
+        // 为 FALSE 时是 RECT（进入时同样是窗口矩形，退出时按客户区解释）。两种情形
+        // 都不能交回默认处理——DefWindowProc 会按边框把矩形内缩约 8px。
         *result = 0;
         return true;
 
@@ -639,6 +733,13 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         return false;
 
     case WM_MOUSEMOVE:
+        // 按住最大化按钮期间窗口持有捕获，系统把鼠标消息按客户区投递，
+        // 需要继续跟踪指针是否回到按钮内，松手时才知道该不该算一次点击。
+        if (m_maximizePressed) {
+            updateMaximizeButtonHover(isMaximizeButtonPoint(
+                                          qtGlobalPosFromClient(msg->hwnd, m_owner, msg->lParam)));
+            return false;
+        }
         // 指针可能从非客户区按钮移入客户区，顺带清除残留的悬停态。
         updateMaximizeButtonHover(false);
         return false;
@@ -651,17 +752,35 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
         if (msg->wParam == HTMAXBUTTON &&
                 isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam))) {
             // 吞掉消息：否则系统还会走一遍非客户区按钮的默认处理，与 click() 重复。
-            if (QAbstractButton *button = qobject_cast<QAbstractButton *>(m_maximizeButton.data()))
-                button->setDown(true);
+            // 但默认处理同时负责建立鼠标捕获，吞掉后必须自己补上。
+            pressMaximizeButton();
+            SetCapture(msg->hwnd);
             return true;
         }
         return false;
 
     case WM_NCLBUTTONUP:
-        if (msg->wParam == HTMAXBUTTON) {
-            releaseMaximizeButton();
+        // 双击序列的第二次抬起没有对应的按下（被 WM_NCLBUTTONDBLCLK 取代），
+        // 但仍落在按钮上，必须一并吞掉，否则会回到默认的非客户区按钮处理。
+        if (msg->wParam == HTMAXBUTTON || m_maximizePressed) {
+            if (m_maximizePressed)
+                finishMaximizeButtonPress(qtGlobalPos(m_owner, msg->lParam));
             return true;
         }
+        return false;
+
+    case WM_LBUTTONUP:
+        // 捕获后抬起会按客户区消息投递，两种消息入口都要接，否则指针在窗口内
+        // 松手时会漏掉点击。
+        if (m_maximizePressed) {
+            finishMaximizeButtonPress(qtGlobalPosFromClient(msg->hwnd, m_owner, msg->lParam));
+            return true;
+        }
+        return false;
+
+    case WM_CAPTURECHANGED:
+        // 捕获被系统或其它窗口抢走（Alt+Tab、弹窗抢焦点）：按取消处理，不算点击。
+        cancelMaximizeButtonPress();
         return false;
 
     case WM_NCLBUTTONDBLCLK:
@@ -693,7 +812,14 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
 
 void FramelessHelper::handleWindowStateChange()
 {
-    if (!m_owner || !m_owner->isFullScreen())
+    if (!m_owner)
+        return;
+
+    // 最大化/还原/最小化会改变按钮相对指针的位置，而该区域由系统接管、Qt 收不到
+    // Enter/Leave；不主动作废的话，点完最大化按钮后高亮会残留到下一次鼠标移动。
+    updateMaximizeButtonHover(false);
+
+    if (!m_owner->isFullScreen())
         return;
 
     // 全屏时客户区等于整屏，不能再叠加最大化补偿，否则内容被内缩。
@@ -765,8 +891,12 @@ LRESULT CALLBACK FramelessHelperNativeHook::windowProc(HWND hwnd, UINT message,
     if (self->handleWindowsMessage(&msg, &result))
         return static_cast<LRESULT>(result);
 
-    return CallWindowProcW(reinterpret_cast<WNDPROC>(self->m_oldWndProc),
-                           hwnd, message, wParam, lParam);
+    // 旧过程可能取不到（见 installNativeHook 的自调用防护），此时退回默认过程。
+    if (self->m_oldWndProc) {
+        return CallWindowProcW(reinterpret_cast<WNDPROC>(self->m_oldWndProc),
+                               hwnd, message, wParam, lParam);
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
 void FramelessHelper::installNativeHook()
@@ -777,6 +907,15 @@ void FramelessHelper::installNativeHook()
     HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
     if (!hwnd)
         return;
+
+    // 一个窗口只允许一个 helper 接管：属性已被别的实例占用时再挂接，会让两个
+    // 窗口过程互相回调形成死循环，这里直接放弃并保持原状。
+    void *const existing = GetPropW(hwnd, L"FramelessHelper.Instance");
+    if (existing && existing != static_cast<void *>(this)) {
+        qWarning("FramelessHelper::installNativeHook: 该窗口已被另一个 "
+                 "FramelessHelper 接管，本次挂接被忽略。");
+        return;
+    }
 
     // 同一句柄且窗口过程仍是我们的钩子时无需重复安装；
     // 若 Qt 重建了窗口过程，则重新挂接并把当前过程记为新的旧过程。
@@ -798,6 +937,14 @@ void FramelessHelper::installNativeHook()
         m_hookHwnd = nullptr;
         return;
     }
+
+    if (oldProc == reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc)) {
+        // 取回的"旧过程"就是自己：真正的旧过程已无从得知（属性曾丢失后重装）。
+        // 记成旧过程会让 windowProc 调用自身造成无限递归，故留空由默认过程兜底；
+        // 属性保留，消息仍能路由到本实例。
+        return;
+    }
+
     m_oldWndProc = reinterpret_cast<void *>(oldProc);
 }
 
@@ -807,11 +954,14 @@ void FramelessHelper::uninstallNativeHook()
     void *oldProc = m_oldWndProc;
     m_hookHwnd = nullptr;
     m_oldWndProc = nullptr;
-    if (!hwnd || !oldProc || !IsWindow(hwnd))
+    if (!hwnd || !IsWindow(hwnd))
         return;
 
+    // 属性无条件移除：即便旧过程已不可知（见 installNativeHook 的自调用防护），
+    // 也不能把 this 留在窗口上——helper 销毁后窗口过程会拿到悬空指针。
     RemovePropW(hwnd, L"FramelessHelper.Instance");
-    SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oldProc));
+    if (oldProc)
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oldProc));
 }
 
 #endif // Q_OS_WIN
