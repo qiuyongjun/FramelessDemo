@@ -35,13 +35,27 @@ endif()
 # TARGET Qt6::Widgets；用 cache 变量把主版本传出去。
 set(WINFRAMELESS_QT_MAJOR ${WINFRAMELESS_QT_MAJOR} CACHE INTERNAL "Qt major version used by WinFrameless" FORCE)
 
-add_library(WinFrameless STATIC
+# 安装规则只在顶层工程默认开启：被 add_subdirectory / FetchContent 引入时，
+# 消费方的 cmake --install 不应该顺带把本库装进它自己的安装树。
+option(WINFRAMELESS_INSTALL "Generate install rules for WinFrameless"
+       ${WINFRAMELESS_IS_TOP_LEVEL})
+
+# 不写死 STATIC：尊重标准的 BUILD_SHARED_LIBS，需要 DLL 的接入方无需改源码。
+add_library(WinFrameless
     winframeless.cpp
     winframeless.h
+    winframeless_export.h
     winframeless_titlebar.cpp
     winframeless_titlebar.h
 )
 add_library(WinFrameless::WinFrameless ALIAS WinFrameless)
+
+# 动态库需要显式导出符号：PUBLIC 的定义会随导出目标传给消费方，
+# 让公开头文件在接入端展开为 Q_DECL_IMPORT。
+if(BUILD_SHARED_LIBS)
+    target_compile_definitions(WinFrameless PRIVATE WINFRAMELESS_LIBRARY)
+    target_compile_definitions(WinFrameless PUBLIC WINFRAMELESS_SHARED)
+endif()
 
 target_compile_features(WinFrameless PUBLIC cxx_std_11)
 set_target_properties(WinFrameless PROPERTIES
@@ -69,41 +83,43 @@ target_include_directories(WinFrameless PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
-install(TARGETS WinFrameless
-    EXPORT WinFramelessTargets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(WINFRAMELESS_INSTALL)
+    install(TARGETS WinFrameless
+        EXPORT WinFramelessTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
 
-install(FILES winframeless.h winframeless_titlebar.h
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+    install(FILES winframeless.h winframeless_export.h winframeless_titlebar.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    )
 
-install(EXPORT WinFramelessTargets
-    FILE WinFramelessTargets.cmake
-    NAMESPACE WinFrameless::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
-)
+    install(EXPORT WinFramelessTargets
+        FILE WinFramelessTargets.cmake
+        NAMESPACE WinFrameless::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
+    )
 
-configure_package_config_file(
-    WinFramelessConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
-)
+    configure_package_config_file(
+        WinFramelessConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
+    )
 
-write_basic_package_version_file(
-    ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfigVersion.cmake
-    VERSION ${WINFRAMELESS_VERSION}
-    COMPATIBILITY SameMajorVersion
-)
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfigVersion.cmake
+        VERSION ${WINFRAMELESS_VERSION}
+        COMPATIBILITY SameMajorVersion
+    )
 
-install(FILES
-    ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfig.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
-)
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/WinFramelessConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/WinFrameless
+    )
 
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/WinFrameless
-)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/WinFrameless
+    )
+endif()

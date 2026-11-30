@@ -8,7 +8,7 @@ CONFIG += c++11
 
 INCLUDEPATH += $$PWD
 
-HEADERS += $$PWD/winframeless.h $$PWD/winframeless_titlebar.h
+HEADERS += $$PWD/winframeless.h $$PWD/winframeless_export.h $$PWD/winframeless_titlebar.h
 SOURCES += $$PWD/winframeless.cpp $$PWD/winframeless_titlebar.cpp
 
 win32: LIBS += -ldwmapi -luser32

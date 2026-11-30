@@ -1,6 +1,8 @@
 ﻿#ifndef WINFRAMELESS_H
 #define WINFRAMELESS_H
 
+#include "winframeless_export.h"
+
 #include <QByteArray>
 #include <QList>
 #include <QMargins>
@@ -16,9 +18,9 @@ class QWidget;
 // 版本号以本头文件为单一出处：CMake 在配置阶段解析这三个宏生成包版本，
 // 避免 CMakeLists 与头文件各写一份导致漂移。
 #define WINFRAMELESS_VERSION_MAJOR 1
-#define WINFRAMELESS_VERSION_MINOR 2
+#define WINFRAMELESS_VERSION_MINOR 3
 #define WINFRAMELESS_VERSION_PATCH 0
-#define WINFRAMELESS_VERSION_STR "1.2.0"
+#define WINFRAMELESS_VERSION_STR "1.3.0"
 
 // 供接入方做编译期分支：#if WINFRAMELESS_VERSION >= WINFRAMELESS_VERSION_CHECK(1, 1, 0)
 #define WINFRAMELESS_VERSION_CHECK(major, minor, patch) \
@@ -37,7 +39,7 @@ struct NativeHook;
 // nativeEvent()/event()；原生样式在窗口首次创建（Show/WinIdChange）时应用。
 // 生命周期约定：owner 必须晚于本对象销毁，推荐作为 owner 的成员，或用
 // install() 让 owner 持有。
-class FramelessWindow final : public QObject
+class WINFRAMELESS_EXPORT FramelessWindow final : public QObject
 {
     Q_OBJECT
 
