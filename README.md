@@ -1,5 +1,7 @@
 # WinFrameless
 
+[![Windows](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml/badge.svg)](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml)
+
 [English](README.en.md) | 中文
 
 Windows 上的 Qt 无边框窗口库。零第三方依赖，给现有 `QMainWindow`、`QDialog`、`QWidget` 加上原生质感的无边框外观，同时保留系统拖动、八向缩放、DWM 阴影、Aero Snap 与 Windows 11 贴靠布局。
@@ -204,4 +206,5 @@ int main(int argc, char *argv[])
 
 - [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期、`TitleBar` 自动接线；CI 同时构建 demo、minimal 与 qmake 工程
 - [手工回归清单](docs/regression-checklist.md)
+- [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 - 许可证：[MIT](LICENSE)

@@ -1,0 +1,74 @@
+name: Bug 报告
+description: 窗口行为、绘制或集成出错
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        无边框窗口的问题高度依赖系统版本与 DPI，请尽量把下面几项填全，否则很难复现。
+
+  - type: input
+    id: version
+    attributes:
+      label: WinFrameless 版本
+      description: tag 或提交号，例如 v1.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: qt
+    attributes:
+      label: Qt 与编译器
+      placeholder: Qt 6.9.3 / MSVC 2022 x64
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本与缩放
+      placeholder: Windows 11 23H2 / 150%
+    validations:
+      required: true
+
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: 问题类型
+      options:
+        - 拖动 / 双击 / 最大化
+        - 八向缩放或边缘命中
+        - 阴影、圆角或绘制
+        - 高 DPI / 多显示器
+        - 贴靠布局（Snap Layouts）
+        - 接入 / 构建
+        - 其它
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 最好附一个最小工程或代码片段
+      placeholder: |
+        1. 用 install() + TitleBar 创建窗口
+        2. 拖到屏幕边缘分屏
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为与实际行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 截图、录屏、`qWarning` 输出，或是否同时接了其它无边框库
+    validations:
+      required: false

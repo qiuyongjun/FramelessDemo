@@ -1,5 +1,7 @@
 # WinFrameless
 
+[![Windows](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml/badge.svg)](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml)
+
 English | [中文](README.md)
 
 A frameless-window library for Qt on Windows. Zero third-party dependencies. It gives existing `QMainWindow`, `QDialog` and `QWidget` windows a native-looking frameless shell while keeping system drag, eight-direction resize, the DWM shadow, Aero Snap and Windows 11 Snap Layouts.
@@ -204,4 +206,5 @@ A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable a
 
 - [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore, `install()` lifetime and `TitleBar` wiring. CI also builds the demo, the minimal example and the qmake project
 - [Manual regression checklist](docs/regression-checklist.md)
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 - License: [MIT](LICENSE)
