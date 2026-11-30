@@ -1,6 +1,8 @@
 #ifndef WINFRAMELESS_TITLEBAR_H
 #define WINFRAMELESS_TITLEBAR_H
 
+#include "winframeless_export.h"
+
 #include <QIcon>
 #include <QString>
 #include <QWidget>
@@ -21,7 +23,7 @@ class TitleBarLabel;
 // 标题文字与图标区域可拖动（QLabel 由 FramelessWindow 自动识别），按钮保持可点击；
 // 最大化按钮命中时返回 HTMAXBUTTON，因此 Win11 贴靠布局照常弹出。
 // 外观取自 QPalette（Window / WindowText），深色标题栏只需给本控件设置调色板。
-class TitleBar final : public QWidget
+class WINFRAMELESS_EXPORT TitleBar final : public QWidget
 {
     Q_OBJECT
 
