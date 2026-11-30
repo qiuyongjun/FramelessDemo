@@ -54,7 +54,7 @@ FetchContent is recommended (replace the URL with this repository):
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
-    GIT_TAG v1.1.0)
+    GIT_TAG v1.2.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
@@ -129,6 +129,15 @@ helper->attach(bar);   // wires the maximize button, hover feedback and maximize
 
 The icon defaults to the host window's `windowIcon()`. All colors come from `QPalette`, so a dark title bar only needs a palette — no stylesheet. Long titles are elided, and the maximize glyph follows the window state.
 
+A fixed-size dialog usually only needs the close button:
+
+```cpp
+bar->setMinimizeButtonVisible(false);
+bar->setMaximizeButtonVisible(false);
+```
+
+When the window cannot maximize (`setResizable(false)` or Aero off), the maximize button is disabled automatically instead of remaining a dead key.
+
 ### Complete minimal example
 
 No `.ui` file required — one window plus a `TitleBar`, matching [`examples/minimal`](examples/minimal):
@@ -176,6 +185,7 @@ A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable a
 |-----|---------|
 | `install(window)` | Sets the window flags and returns a window-owned helper; idempotent |
 | `TitleBar` | Ready-made title bar: icon, title, three caption buttons, hover and maximize glyph |
+| `TitleBar` buttons | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
 | `attach(titleBar)` | Binds the title bar; a `TitleBar` is wired automatically, a plain one keeps any button already set |
 | `attach(titleBar, maxButton)` | Explicit maximize button; only here does `nullptr` clear it |
 | `setResizable(bool)` | Enables resize; disabling also removes maximize semantics |

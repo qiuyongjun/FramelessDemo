@@ -16,9 +16,9 @@ class QWidget;
 // 版本号以本头文件为单一出处：CMake 在配置阶段解析这三个宏生成包版本，
 // 避免 CMakeLists 与头文件各写一份导致漂移。
 #define WINFRAMELESS_VERSION_MAJOR 1
-#define WINFRAMELESS_VERSION_MINOR 1
+#define WINFRAMELESS_VERSION_MINOR 2
 #define WINFRAMELESS_VERSION_PATCH 0
-#define WINFRAMELESS_VERSION_STR "1.1.0"
+#define WINFRAMELESS_VERSION_STR "1.2.0"
 
 // 供接入方做编译期分支：#if WINFRAMELESS_VERSION >= WINFRAMELESS_VERSION_CHECK(1, 1, 0)
 #define WINFRAMELESS_VERSION_CHECK(major, minor, patch) \
@@ -151,6 +151,8 @@ private:
     void syncMaximizeButtonHint();
     // 标题栏是 TitleBar 时接线：最大化按钮、悬停信号、maximizeRequested。
     void wireTitleBar(QWidget *titleBar);
+    // 把"当前窗口能否最大化"同步给 TitleBar，避免留下一个点不动的按钮。
+    void syncTitleBarMaximizeState();
     // 最大化语义被关闭时把窗口从最大化状态还原，供 setResizable/setAeroEnabled 调用。
     void restoreIfCannotMaximize();
     void applyNativeStyle();

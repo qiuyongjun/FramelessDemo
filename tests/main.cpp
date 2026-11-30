@@ -294,6 +294,17 @@ int main(int argc, char *argv[])
     QThread::msleep(300);
     app.processEvents();
 
+    // 窗口不可最大化时，标题栏的最大化键应同步置灰，而不是留下一个死键。
+    barHelper->setResizable(false);
+    check("titlebar max disabled", bar->isMaximizeEnabled() ? 0 : 1, 1);
+    barHelper->setResizable(true);
+    check("titlebar max re-enabled", bar->isMaximizeEnabled() ? 1 : 0, 1);
+
+    bar->setMaximizeButtonVisible(false);
+    check("titlebar max hidden", bar->maximizeButton()->isVisible() ? 0 : 1, 1);
+    bar->setMaximizeButtonVisible(true);
+    check("titlebar max shown", bar->maximizeButton()->isVisible() ? 1 : 0, 1);
+
     // 普通标题栏：attach(titleBar) 不得清空用户手动设置的按钮（旧行为会清空）。
     QWidget plainWindow;
     auto *plainHelper = winframeless::FramelessWindow::install(&plainWindow);

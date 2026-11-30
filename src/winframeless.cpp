@@ -197,6 +197,14 @@ void FramelessWindow::wireTitleBar(QWidget *titleBar)
             [bar](bool hovered) { bar->setMaximizeButtonHovered(hovered); });
     connect(bar, &TitleBar::maximizeRequested, this,
             [this]() { toggleMaximized(); });
+
+    syncTitleBarMaximizeState();
+}
+
+void FramelessWindow::syncTitleBarMaximizeState()
+{
+    if (TitleBar *bar = qobject_cast<TitleBar *>(m_wiredTitleBar.data()))
+        bar->setMaximizeEnabled(canMaximize());
 }
 
 void FramelessWindow::setAutoDetectDragWidgets(bool enabled)
@@ -212,6 +220,7 @@ void FramelessWindow::setResizable(bool resizable)
         restoreIfCannotMaximize();
     }
     syncMaximizeButtonHint();
+    syncTitleBarMaximizeState();
     applyNativeStyle();
 }
 
@@ -290,6 +299,7 @@ void FramelessWindow::setAeroEnabled(bool enabled)
         restoreIfCannotMaximize();
     }
     syncMaximizeButtonHint();
+    syncTitleBarMaximizeState();
     applyNativeStyle();
 }
 

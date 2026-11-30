@@ -93,8 +93,8 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing, false);
 
         const bool dark = palette().color(QPalette::Window).lightness() < 128;
-        const bool hovered = m_hovered || underMouse();
-        const bool pressed = isDown();
+        const bool hovered = isEnabled() && (m_hovered || underMouse());
+        const bool pressed = isEnabled() && isDown();
 
         QColor background(Qt::transparent);
         if (m_type == Close) {
@@ -114,6 +114,8 @@ protected:
         QColor glyph = palette().color(QPalette::WindowText);
         if (m_type == Close && (hovered || pressed))
             glyph = Qt::white;
+        if (!isEnabled())
+            glyph.setAlpha(90);
         painter.setPen(QPen(glyph, 1));
 
         const QPoint center = rect().center();
@@ -165,6 +167,10 @@ TitleBar::TitleBar(QWidget *parent) :
 
     m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_titleLabel->setTextFormat(Qt::PlainText);
+
+    m_minButton->setAccessibleName(QStringLiteral("Minimize"));
+    m_maxButton->setAccessibleName(QStringLiteral("Maximize"));
+    m_closeButton->setAccessibleName(QStringLiteral("Close"));
 
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(8, 0, 0, 0);
@@ -225,6 +231,34 @@ QWidget *TitleBar::minimizeButton() const
 QWidget *TitleBar::closeButton() const
 {
     return m_closeButton;
+}
+
+void TitleBar::setMinimizeButtonVisible(bool visible)
+{
+    m_minButton->setVisible(visible);
+}
+
+void TitleBar::setMaximizeButtonVisible(bool visible)
+{
+    m_maxButton->setVisible(visible);
+}
+
+void TitleBar::setCloseButtonVisible(bool visible)
+{
+    m_closeButton->setVisible(visible);
+}
+
+void TitleBar::setMaximizeEnabled(bool enabled)
+{
+    if (!enabled)
+        setMaximizeButtonHovered(false);
+    m_maxButton->setEnabled(enabled);
+    m_maxButton->update();
+}
+
+bool TitleBar::isMaximizeEnabled() const
+{
+    return m_maxButton->isEnabled();
 }
 
 void TitleBar::setMaximizeButtonHovered(bool hovered)

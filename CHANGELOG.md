@@ -2,6 +2,22 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-11-30
+
+### 新增
+
+- `TitleBar::setMinimizeButtonVisible()` / `setMaximizeButtonVisible()` / `setCloseButtonVisible()`：
+  固定尺寸的对话框可以只保留关闭键
+- `TitleBar::setMaximizeEnabled()`：置灰最大化按钮；窗口不可最大化（关闭可缩放或 Aero）时
+  由 `FramelessWindow` 自动同步，不再留下点不动的死键
+- 三个标题栏按钮补充无障碍名称
+
+### 构建
+
+- 演示程序的 `ui_*.h` 改为 `qt5_wrap_ui` / `qt6_wrap_ui` 显式生成，修复 CMake 4 + Qt5 下
+  AUTOUIC 不生成头文件导致的构建失败
+- CI 改用 Ninja 单配置生成器；构建失败时把错误行输出为 annotation
+
 ## [1.1.0] - 2026-11-30
 
 ### 新增

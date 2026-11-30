@@ -54,7 +54,7 @@ qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw3
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
-    GIT_TAG v1.1.0)
+    GIT_TAG v1.2.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
@@ -129,6 +129,15 @@ helper->attach(bar);   // 自动接管最大化按钮、悬停反馈与 maximize
 
 图标默认取宿主窗口的 `windowIcon()`；外观全部取自 `QPalette`，要做深色标题栏，给 `TitleBar` 设置调色板即可，不需要样式表。标题过长会按宽度省略，最大化/还原字形随窗口状态自动切换。
 
+固定尺寸的对话框通常只需要关闭键：
+
+```cpp
+bar->setMinimizeButtonVisible(false);
+bar->setMaximizeButtonVisible(false);
+```
+
+窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键会自动置灰，不会留下点不动的死键。
+
 ### 完整最小示例
 
 不需要 `.ui` 文件，一个窗口加一个 `TitleBar` 即可运行，对应 [`examples/minimal`](examples/minimal)：
@@ -176,6 +185,7 @@ int main(int argc, char *argv[])
 |------|------|
 | `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等 |
 | `TitleBar` | 现成标题栏：图标、标题、三键、悬停与最大化字形，接 `attach()` 即用 |
+| `TitleBar` 按钮 | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
 | `attach(titleBar)` | 绑定标题栏；标题栏是 `TitleBar` 时自动接管其最大化按钮，普通标题栏保留已设按钮 |
 | `attach(titleBar, maxButton)` | 显式指定最大化按钮；`maxButton` 传 `nullptr` 才会清空 |
 | `setResizable(bool)` | 是否允许缩放；关闭后同时失去最大化语义 |

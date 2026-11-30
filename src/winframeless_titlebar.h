@@ -39,6 +39,16 @@ public:
     QWidget *minimizeButton() const;
     QWidget *closeButton() const;
 
+    // 按需隐藏按钮：固定尺寸的对话框通常只需要关闭键。
+    void setMinimizeButtonVisible(bool visible);
+    void setMaximizeButtonVisible(bool visible);
+    void setCloseButtonVisible(bool visible);
+
+    // 置灰最大化按钮（不接受点击、不画悬停）。窗口不可最大化时由
+    // FramelessWindow 自动同步；单独使用本控件时也可手动调用。
+    void setMaximizeEnabled(bool enabled);
+    bool isMaximizeEnabled() const;
+
     // 由 FramelessWindow 驱动：最大化按钮位于非客户区，Qt 收不到 Enter/Leave，
     // 悬停视觉只能靠 helper 的信号转进来。
     void setMaximizeButtonHovered(bool hovered);
