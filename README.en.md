@@ -22,6 +22,7 @@ It compiles on other platforms, but the frameless enhancements are Windows-only.
 ## Features
 
 - **Frameless windows** that keep the DWM shadow and window animations
+- **Ready-made title bar**: `TitleBar` ships the icon, title, minimize/maximize/close buttons and hover feedback
 - **Drag & maximize**: drag the title bar, double-click or click the button, with Win11 Snap Layouts
 - **Eight-direction resize** from any edge or corner
 - **Maximized margin compensation** so content is never clipped
@@ -37,7 +38,7 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/tests/WinFramelessTests.exe`.
+Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/tests/WinFramelessTests.exe`.
 
 qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`), or open `examples/demo/demo.pro` in Qt Creator.
 
@@ -51,7 +52,7 @@ FetchContent is recommended (replace the URL with this repository):
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY <your-repo-url>
-    GIT_TAG v1.0.0)
+    GIT_TAG v1.1.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
@@ -112,56 +113,69 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
 
 Labels (`QLabel`) in the title bar are draggable automatically; buttons stay clickable. Native messages and window events are handled by the helper — no `nativeEvent()` or `event()` override is needed.
 
+### Ready-made title bar
+
+If you do not want to build one, use `TitleBar`:
+
+```cpp
+#include <winframeless_titlebar.h>
+
+auto *bar = new winframeless::TitleBar(this);
+bar->setTitle(QStringLiteral("My App"));
+helper->attach(bar);   // wires the maximize button, hover feedback and maximizeRequested
+```
+
+The icon defaults to the host window's `windowIcon()`. All colors come from `QPalette`, so a dark title bar only needs a palette — no stylesheet. Long titles are elided, and the maximize glyph follows the window state.
+
 ### Complete minimal example
 
-No `.ui` file required:
+No `.ui` file required — one window plus a `TitleBar`, matching [`examples/minimal`](examples/minimal):
 
 ```cpp
 #include <winframeless.h>
+#include <winframeless_titlebar.h>
 
 #include <QApplication>
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QWidget>
 
-class HelloWindow : public QWidget
-{
-public:
-    HelloWindow()
-    {
-        auto *helper = winframeless::FramelessWindow::install(this);
-
-        auto *titleBar = new QLabel("Hello Frameless", this);
-        titleBar->setFixedHeight(32);
-        titleBar->setStyleSheet("background:#3a3a3a; color:white; padding-left:10px;");
-
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(titleBar);
-        layout->addStretch();
-
-        helper->attach(titleBar);
-    }
-};
-
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    HelloWindow window;
-    window.resize(480, 320);
+
+    QWidget window;
+    auto *helper = winframeless::FramelessWindow::install(&window);
+
+    auto *titleBar = new winframeless::TitleBar(&window);
+    titleBar->setTitle(QStringLiteral("Hello Frameless"));
+    helper->attach(titleBar);
+
+    auto *content = new QLabel(QStringLiteral("Drag the title bar, resize from any edge."));
+    content->setAlignment(Qt::AlignCenter);
+
+    auto *layout = new QVBoxLayout(&window);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(titleBar);
+    layout->addWidget(content, 1);
+
+    window.resize(520, 320);
     window.show();
     return app.exec();
 }
 ```
 
-A title bar that is a `QWidget` with buttons also works with no extra setup.
+A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable automatically and buttons stay clickable.
 
 ## API
 
 | API | Purpose |
 |-----|---------|
 | `install(window)` | Sets the window flags and returns a window-owned helper; idempotent |
-| `attach(titleBar, maxButton)` | Binds the title bar and maximize button in one call; passing `nullptr` clears an existing button |
+| `TitleBar` | Ready-made title bar: icon, title, three caption buttons, hover and maximize glyph |
+| `attach(titleBar)` | Binds the title bar; a `TitleBar` is wired automatically, a plain one keeps any button already set |
+| `attach(titleBar, maxButton)` | Explicit maximize button; only here does `nullptr` clear it |
 | `setResizable(bool)` | Enables resize; disabling also removes maximize semantics |
 | `setAeroEnabled(bool)` | Master switch for the system shadow and maximize semantics |
 | `setResizeBorderWidth(int)` | Resize hit area in logical pixels, default 4 |
@@ -188,6 +202,6 @@ A title bar that is a `QWidget` with buttons also works with no extra setup.
 
 ## More
 
-- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore and `install()` lifetime. CI also builds the demo and the qmake project
+- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore, `install()` lifetime and `TitleBar` wiring. CI also builds the demo, the minimal example and the qmake project
 - [Manual regression checklist](docs/regression-checklist.md)
 - License: [MIT](LICENSE)

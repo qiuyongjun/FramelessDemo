@@ -34,6 +34,8 @@ endif()
 add_library(WinFrameless STATIC
     winframeless.cpp
     winframeless.h
+    winframeless_titlebar.cpp
+    winframeless_titlebar.h
 )
 add_library(WinFrameless::WinFrameless ALIAS WinFrameless)
 
@@ -70,7 +72,7 @@ install(TARGETS WinFrameless
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-install(FILES winframeless.h
+install(FILES winframeless.h winframeless_titlebar.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 

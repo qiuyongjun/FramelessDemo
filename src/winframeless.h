@@ -16,9 +16,9 @@ class QWidget;
 // 版本号以本头文件为单一出处：CMake 在配置阶段解析这三个宏生成包版本，
 // 避免 CMakeLists 与头文件各写一份导致漂移。
 #define WINFRAMELESS_VERSION_MAJOR 1
-#define WINFRAMELESS_VERSION_MINOR 0
+#define WINFRAMELESS_VERSION_MINOR 1
 #define WINFRAMELESS_VERSION_PATCH 0
-#define WINFRAMELESS_VERSION_STR "1.0.0"
+#define WINFRAMELESS_VERSION_STR "1.1.0"
 
 // 供接入方做编译期分支：#if WINFRAMELESS_VERSION >= WINFRAMELESS_VERSION_CHECK(1, 1, 0)
 #define WINFRAMELESS_VERSION_CHECK(major, minor, patch) \
@@ -60,10 +60,12 @@ public:
     // 与"作为成员"二选一：成员写法要求本对象先于 owner 析构。
     static FramelessWindow *install(QWidget *window);
 
-    // 一次性绑定标题栏与可选的 maximize 按钮，等价于调用 setTitleBar + setMaximizeButton
-    // 后立即尝试应用样式；应在 setupUi 之后调用。
-    // 传入 nullptr 会取消已设置的按钮；只想换标题栏、保留按钮时用 setTitleBar。
-    void attach(QWidget *titleBar, QWidget *maximizeButton = nullptr);
+    // 绑定标题栏。若标题栏是 winframeless::TitleBar，会自动接管它的最大化按钮
+    // 与悬停反馈；手动 setMaximizeButton() 设置的按钮保持不变。
+    void attach(QWidget *titleBar);
+
+    // 显式指定最大化按钮；maximizeButton 传 nullptr 表示清除已设置的按钮。
+    void attach(QWidget *titleBar, QWidget *maximizeButton);
 
     // 设置是否可以通过鼠标调整窗口大小。
     // 关闭后窗口同时失去最大化语义；若此时正处于最大化，会先走系统语义还原，
@@ -147,6 +149,8 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     void syncMaximizeButtonHint();
+    // 标题栏是 TitleBar 时接线：最大化按钮、悬停信号、maximizeRequested。
+    void wireTitleBar(QWidget *titleBar);
     // 最大化语义被关闭时把窗口从最大化状态还原，供 setResizable/setAeroEnabled 调用。
     void restoreIfCannotMaximize();
     void applyNativeStyle();
@@ -183,6 +187,7 @@ private:
 
     QPointer<QWidget> m_owner;
     QPointer<QWidget> m_titleBar;
+    QPointer<QWidget> m_wiredTitleBar;
     QPointer<QWidget> m_maximizeButton;
     QList<QPointer<QWidget> > m_dragWidgets;
     int m_borderWidth;

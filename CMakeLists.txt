@@ -18,6 +18,7 @@ add_subdirectory(src)
 
 if(WINFRAMELESS_BUILD_EXAMPLES)
     add_subdirectory(examples/demo)
+    add_subdirectory(examples/minimal)
 endif()
 
 if(WINFRAMELESS_BUILD_TESTS)

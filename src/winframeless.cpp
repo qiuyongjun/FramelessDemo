@@ -1,4 +1,5 @@
 #include "winframeless.h"
+#include "winframeless_titlebar.h"
 
 #include <QAbstractButton>
 #include <QDebug>
@@ -159,12 +160,43 @@ FramelessWindow *FramelessWindow::install(QWidget *window)
     return helper;
 }
 
-void FramelessWindow::attach(QWidget *titleBar, QWidget *maximizeButton)
+void FramelessWindow::attach(QWidget *titleBar)
 {
     setTitleBar(titleBar);
-    // 无条件设置：重新 attach 时传 nullptr 可清掉旧的最大化按钮。
+    // TitleBar 自带最大化按钮；普通标题栏保留用户此前 setMaximizeButton() 的设置。
+    if (TitleBar *bar = qobject_cast<TitleBar *>(titleBar))
+        setMaximizeButton(bar->maximizeButton());
+    apply();
+}
+
+void FramelessWindow::attach(QWidget *titleBar, QWidget *maximizeButton)
+{
+    // 显式两参形式：maximizeButton 为 nullptr 即清除已设置的按钮。
+    setTitleBar(titleBar);
     setMaximizeButton(maximizeButton);
     apply();
+}
+
+void FramelessWindow::wireTitleBar(QWidget *titleBar)
+{
+    if (m_wiredTitleBar.data() == titleBar)
+        return;
+
+    // 换标题栏时断开旧 TitleBar 的接线，避免旧控件仍能触发最大化。
+    if (TitleBar *oldBar = qobject_cast<TitleBar *>(m_wiredTitleBar.data())) {
+        disconnect(this, nullptr, oldBar, nullptr);
+        disconnect(oldBar, nullptr, this, nullptr);
+    }
+    m_wiredTitleBar = titleBar;
+
+    TitleBar *bar = qobject_cast<TitleBar *>(titleBar);
+    if (!bar)
+        return;
+
+    connect(this, &FramelessWindow::maximizeButtonHoverChanged, bar,
+            [bar](bool hovered) { bar->setMaximizeButtonHovered(hovered); });
+    connect(bar, &TitleBar::maximizeRequested, this,
+            [this]() { toggleMaximized(); });
 }
 
 void FramelessWindow::setAutoDetectDragWidgets(bool enabled)
@@ -203,6 +235,8 @@ void FramelessWindow::setTitleBar(QWidget *titleBar)
     m_titleBar = titleBar;
     // 换标题栏后旧白名单失效：残留项可能把新标题栏上的交互控件判为可拖动区域。
     m_dragWidgets.clear();
+
+    wireTitleBar(titleBar);
 }
 
 QWidget *FramelessWindow::titleBar() const

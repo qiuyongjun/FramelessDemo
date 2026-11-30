@@ -1,0 +1,73 @@
+#ifndef WINFRAMELESS_TITLEBAR_H
+#define WINFRAMELESS_TITLEBAR_H
+
+#include <QIcon>
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+
+namespace winframeless {
+
+class TitleBarButton;
+class TitleBarLabel;
+
+// 开箱可用的标题栏：图标、标题、最小化/最大化/关闭三键，配合 FramelessWindow 使用。
+//
+//   auto *bar = new TitleBar(window);
+//   bar->setTitle("My App");
+//   helper->attach(bar);          // 自动接管最大化按钮与悬停
+//
+// 标题文字与图标区域可拖动（QLabel 由 FramelessWindow 自动识别），按钮保持可点击；
+// 最大化按钮命中时返回 HTMAXBUTTON，因此 Win11 贴靠布局照常弹出。
+// 外观取自 QPalette（Window / WindowText），深色标题栏只需给本控件设置调色板。
+class TitleBar final : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit TitleBar(QWidget *parent = nullptr);
+
+    void setTitle(const QString &title);
+    QString title() const;
+
+    // 不设置时自动取宿主窗口的 windowIcon()。
+    void setIcon(const QIcon &icon);
+    QIcon icon() const;
+
+    QWidget *maximizeButton() const;
+    QWidget *minimizeButton() const;
+    QWidget *closeButton() const;
+
+    // 由 FramelessWindow 驱动：最大化按钮位于非客户区，Qt 收不到 Enter/Leave，
+    // 悬停视觉只能靠 helper 的信号转进来。
+    void setMaximizeButtonHovered(bool hovered);
+    bool isMaximizeButtonHovered() const;
+
+signals:
+    // 用户点击最大化/还原按钮。FramelessWindow::attach() 会自动接到
+    // toggleMaximized()，单独使用本控件时需要自行处理。
+    void maximizeRequested();
+
+protected:
+    void showEvent(QShowEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    void updateMaximizeGlyph();
+    void updateIconFromWindow();
+
+    QLabel *m_iconLabel;
+    TitleBarLabel *m_titleLabel;
+    TitleBarButton *m_minButton;
+    TitleBarButton *m_maxButton;
+    TitleBarButton *m_closeButton;
+    QString m_title;
+    QIcon m_icon;
+    bool m_maximizeHovered;
+    bool m_filterInstalled;
+};
+
+} // namespace winframeless
+
+#endif // WINFRAMELESS_TITLEBAR_H

@@ -22,6 +22,7 @@ Windows 上的 Qt 无边框窗口库。零第三方依赖，给现有 `QMainWind
 ## 功能
 
 - **无边框窗口**：保留 DWM 系统阴影与窗口动画
+- **现成标题栏**：`TitleBar` 自带图标、标题、最小化/最大化/关闭三键与悬停反馈
 - **拖动与最大化**：拖动标题栏移动，双击或点击按钮最大化，支持 Win11 Snap Layouts
 - **八方向缩放**：窗口四边与四角均可拖拽调整大小
 - **最大化边距补偿**：最大化时内容不被裁切
@@ -37,7 +38,7 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/tests/WinFramelessTests.exe`。
+产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/examples/minimal/WinFramelessMinimal.exe`、`build/tests/WinFramelessTests.exe`。
 
 qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw32-make`），也可以用 Qt Creator 打开 `examples/demo/demo.pro`。
 
@@ -51,7 +52,7 @@ qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw3
 include(FetchContent)
 FetchContent_Declare(winframeless
     GIT_REPOSITORY <your-repo-url>
-    GIT_TAG v1.0.0)
+    GIT_TAG v1.1.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
@@ -112,57 +113,69 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
 
 标题栏中的文字（`QLabel`）自动支持拖动，按钮保持可点击，无需额外配置。原生消息与窗口事件由 helper 自动接管，不需要覆写 `nativeEvent()` 或 `event()`。
 
+### 用现成标题栏（可选）
+
+不想自己搭标题栏就用 `TitleBar`：
+
+```cpp
+#include <winframeless_titlebar.h>
+
+auto *bar = new winframeless::TitleBar(this);
+bar->setTitle(QStringLiteral("My App"));
+helper->attach(bar);   // 自动接管最大化按钮、悬停反馈与 maximizeRequested
+```
+
+图标默认取宿主窗口的 `windowIcon()`；外观全部取自 `QPalette`，要做深色标题栏，给 `TitleBar` 设置调色板即可，不需要样式表。标题过长会按宽度省略，最大化/还原字形随窗口状态自动切换。
+
 ### 完整最小示例
 
-不需要 `.ui` 文件，一个窗口、一个标题栏即可运行：
+不需要 `.ui` 文件，一个窗口加一个 `TitleBar` 即可运行，对应 [`examples/minimal`](examples/minimal)：
 
 ```cpp
 #include <winframeless.h>
+#include <winframeless_titlebar.h>
 
 #include <QApplication>
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QWidget>
 
-class HelloWindow : public QWidget
-{
-public:
-    HelloWindow()
-    {
-        auto *helper = winframeless::FramelessWindow::install(this);
-
-        // 最简单的标题栏：整块 QLabel 自动成为拖动区
-        auto *titleBar = new QLabel("Hello Frameless", this);
-        titleBar->setFixedHeight(32);
-        titleBar->setStyleSheet("background:#3a3a3a; color:white; padding-left:10px;");
-
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(titleBar);
-        layout->addStretch();
-
-        helper->attach(titleBar);
-    }
-};
-
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    HelloWindow window;
-    window.resize(480, 320);
+
+    QWidget window;
+    auto *helper = winframeless::FramelessWindow::install(&window);
+
+    auto *titleBar = new winframeless::TitleBar(&window);
+    titleBar->setTitle(QStringLiteral("Hello Frameless"));
+    helper->attach(titleBar);
+
+    auto *content = new QLabel(QStringLiteral("Drag the title bar, resize from any edge."));
+    content->setAlignment(Qt::AlignCenter);
+
+    auto *layout = new QVBoxLayout(&window);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(titleBar);
+    layout->addWidget(content, 1);
+
+    window.resize(520, 320);
     window.show();
     return app.exec();
 }
 ```
 
-标题栏换成含按钮的 `QWidget` 时，按钮同样无需额外处理，保持可点击。
+要自己搭标题栏也可以：任意 `QWidget` 都行，里面的 `QLabel` 自动可拖，按钮保持可点击。
 
 ## API 一览
 
 | 接口 | 作用 |
 |------|------|
 | `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等 |
-| `attach(titleBar, maxButton)` | 一次绑定标题栏与最大化按钮；`maxButton` 传 `nullptr` 会清空已设置的按钮 |
+| `TitleBar` | 现成标题栏：图标、标题、三键、悬停与最大化字形，接 `attach()` 即用 |
+| `attach(titleBar)` | 绑定标题栏；标题栏是 `TitleBar` 时自动接管其最大化按钮，普通标题栏保留已设按钮 |
+| `attach(titleBar, maxButton)` | 显式指定最大化按钮；`maxButton` 传 `nullptr` 才会清空 |
 | `setResizable(bool)` | 是否允许缩放；关闭后同时失去最大化语义 |
 | `setAeroEnabled(bool)` | 系统阴影与最大化语义的总开关 |
 | `setResizeBorderWidth(int)` | 边缘命中区宽度，逻辑像素，默认 4 |
@@ -189,6 +202,6 @@ int main(int argc, char *argv[])
 
 ## 更多
 
-- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期；CI 同时构建 demo 与 qmake 工程
+- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期、`TitleBar` 自动接线；CI 同时构建 demo、minimal 与 qmake 工程
 - [手工回归清单](docs/regression-checklist.md)
 - 许可证：[MIT](LICENSE)

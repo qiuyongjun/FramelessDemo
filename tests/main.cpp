@@ -1,5 +1,7 @@
 #include <winframeless.h>
+#include <winframeless_titlebar.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -240,6 +242,56 @@ int main(int argc, char *argv[])
           winframeless::FramelessWindow::install(&visibleWindow) == nullptr ? 1 : 0, 1);
     check("install keeps visible flags",
           (visibleWindow.windowFlags() & Qt::FramelessWindowHint) ? 0 : 1, 1);
+
+    // TitleBar：attach 自动接管最大化按钮与悬停，点击走 maximizeRequested。
+    QWidget barWindow;
+    barWindow.setWindowTitle(QStringLiteral("titlebar"));
+    auto *barHelper = winframeless::FramelessWindow::install(&barWindow);
+    auto *bar = new winframeless::TitleBar(&barWindow);
+    bar->setTitle(QStringLiteral("Hello"));
+    auto *titleLayout = new QVBoxLayout(&barWindow);
+    titleLayout->setContentsMargins(0, 0, 0, 0);
+    titleLayout->addWidget(bar);
+    titleLayout->addStretch();
+    barHelper->attach(bar);
+
+    check("titlebar keeps title", bar->title() == QStringLiteral("Hello") ? 1 : 0, 1);
+    check("titlebar wires maximize button",
+          barHelper->maximizeButton() == bar->maximizeButton() ? 1 : 0, 1);
+    check("titlebar has close button", bar->closeButton() != nullptr ? 1 : 0, 1);
+
+    barWindow.resize(420, 240);
+    barWindow.show();
+    app.processEvents();
+    QThread::msleep(200);
+
+    const HWND barHwnd = reinterpret_cast<HWND>(barWindow.winId());
+    QWidget *barMax = bar->maximizeButton();
+    const QPoint barMaxPos = barMax->mapTo(&barWindow, barMax->rect().center());
+    SendMessage(barHwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&barWindow, barMaxPos));
+    check("titlebar hover wired", bar->isMaximizeButtonHovered() ? 1 : 0, 1);
+
+    static_cast<QAbstractButton *>(barMax)->click();
+    QThread::msleep(400);
+    app.processEvents();
+    check("titlebar maximize by button", IsZoomed(barHwnd) ? 1 : 0, 1);
+
+    SendMessage(barHwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+    QThread::msleep(300);
+    app.processEvents();
+
+    // 普通标题栏：attach(titleBar) 不得清空用户手动设置的按钮（旧行为会清空）。
+    QWidget plainWindow;
+    auto *plainHelper = winframeless::FramelessWindow::install(&plainWindow);
+    auto *plainBar = new QWidget(&plainWindow);
+    auto *manualMax = new QPushButton(&plainWindow);
+    plainHelper->setMaximizeButton(manualMax);
+    plainHelper->attach(plainBar);
+    check("attach keeps manual max button",
+          plainHelper->maximizeButton() == manualMax ? 1 : 0, 1);
+    plainHelper->attach(plainBar, nullptr);
+    check("attach nullptr clears max button",
+          plainHelper->maximizeButton() == nullptr ? 1 : 0, 1);
 
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
