@@ -51,7 +51,7 @@ qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw3
 ```cmake
 include(FetchContent)
 FetchContent_Declare(winframeless
-    GIT_REPOSITORY <your-repo-url>
+    GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
     GIT_TAG v1.1.0)
 FetchContent_MakeAvailable(winframeless)
 
