@@ -2,11 +2,16 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.4.0] - 2026-11-30
+
+### 新增
+
+- GitHub Actions 发布流程：推送 `v*` tag 时自动从 CHANGELOG 生成 GitHub Release
 
 ### 变更
 
 - `FramelessWindow::install()` 标记 `Q_REQUIRED_RESULT`，忽略返回值会在支持的编译器上产生警告
+- 仓库更名为 WinFrameless，README 徽章、FetchContent 地址与文档链接同步更新
 
 ### 文档
 

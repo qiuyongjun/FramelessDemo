@@ -1,6 +1,6 @@
 # WinFrameless
 
-[![Windows](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml/badge.svg)](https://github.com/qiuyongjun/FramelessDemo/actions/workflows/windows.yml)
+[![Windows](https://github.com/qiuyongjun/WinFrameless/actions/workflows/windows.yml/badge.svg)](https://github.com/qiuyongjun/WinFrameless/actions/workflows/windows.yml)
 
 English | [中文](README.md)
 
@@ -19,8 +19,8 @@ CMake (FetchContent):
 ```cmake
 include(FetchContent)
 FetchContent_Declare(winframeless
-    GIT_REPOSITORY https://github.com/qiuyongjun/FramelessDemo.git
-    GIT_TAG v1.3.0)
+    GIT_REPOSITORY https://github.com/qiuyongjun/WinFrameless.git
+    GIT_TAG v1.4.0)
 FetchContent_MakeAvailable(winframeless)
 
 target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
