@@ -17,9 +17,11 @@ Windows 上的 Qt 无边框窗口库。零第三方依赖，给现有 `QMainWind
 | 平台 | Windows 10/11；Qt 5 构建可低至 Windows 7 |
 | Qt | Qt 5.9+ / Qt 6，C++11 起 |
 | 窗口 | `QWidget` 体系（`QMainWindow` / `QDialog` / `QWidget`）；**不支持 QML** |
-| 编译器 | MSVC 2015+ / MinGW |
+| 编译器 | MSVC 2015+；MinGW 可编译，但未纳入 CI |
 
 非 Windows 平台可以编译，但不会启用无边框增强；用 `winframeless::FramelessWindow::isSupported()` 判断。
+
+CI 覆盖范围：MSVC 2022 + Qt 5.15 / 6.9，包含库、示例、ctest 与 qmake 两条构建路径。Qt 5.9 与 MinGW 是兼容目标，没有持续回归——遇到问题请附上编译器版本提 issue。
 
 ## 功能
 
@@ -40,7 +42,15 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/examples/minimal/WinFramelessMinimal.exe`、`build/tests/WinFramelessTests.exe`。
+或者用预设（在 VS 开发者命令行中，先把 `QT_ROOT_DIR` 指向 Qt 套件目录）：
+
+```bash
+cmake --preset msvc
+cmake --build --preset msvc
+ctest --preset msvc
+```
+
+产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/examples/minimal/WinFramelessMinimal.exe`、`build/examples/dialog/WinFramelessDialog.exe`、`build/tests/WinFramelessTests.exe`。
 
 qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw32-make`），也可以用 Qt Creator 打开 `examples/demo/demo.pro`。
 
@@ -136,7 +146,7 @@ bar->setMinimizeButtonVisible(false);
 bar->setMaximizeButtonVisible(false);
 ```
 
-窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键会自动置灰，不会留下点不动的死键。
+窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键会自动置灰，不会留下点不动的死键。完整可运行版本见 [`examples/dialog`](examples/dialog)。
 
 ### 完整最小示例
 
@@ -214,7 +224,8 @@ int main(int argc, char *argv[])
 
 ## 更多
 
-- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期、`TitleBar` 自动接线；CI 同时构建 demo、minimal 与 qmake 工程
+- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期、`TitleBar` 自动接线；CI 同时构建 demo、minimal、dialog 与 qmake 工程
+- 示例：[minimal](examples/minimal)（两行接入）、[dialog](examples/dialog)（固定尺寸对话框）、[demo](examples/demo)（手工标题栏与运行时开关）
 - [手工回归清单](docs/regression-checklist.md)
 - [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 - 许可证：[MIT](LICENSE)

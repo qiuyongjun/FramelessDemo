@@ -3,6 +3,7 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMargins>
@@ -317,6 +318,36 @@ int main(int argc, char *argv[])
     plainHelper->attach(plainBar, nullptr);
     check("attach nullptr clears max button",
           plainHelper->maximizeButton() == nullptr ? 1 : 0, 1);
+
+    // QDialog：install() 不再追加 Qt::Window（它本来就是顶层窗口）；
+    // 固定尺寸 + 仅关闭键的标题栏是对话框最常见的组合。
+    QDialog dialog;
+    auto *dialogHelper = winframeless::FramelessWindow::install(&dialog);
+    check("install on dialog", dialogHelper != nullptr ? 1 : 0, 1);
+    check("dialog is frameless",
+          (dialog.windowFlags() & Qt::FramelessWindowHint) ? 1 : 0, 1);
+    check("install null returns null",
+          winframeless::FramelessWindow::install(nullptr) == nullptr ? 1 : 0, 1);
+
+    auto *dialogBar = new winframeless::TitleBar(&dialog);
+    dialogBar->setMinimizeButtonVisible(false);
+    dialogBar->setMaximizeButtonVisible(false);
+    dialogHelper->setResizable(false);
+    dialogHelper->attach(dialogBar);
+
+    auto *dialogLayout = new QVBoxLayout(&dialog);
+    dialogLayout->setContentsMargins(0, 0, 0, 0);
+    dialogLayout->addWidget(dialogBar);
+    dialogLayout->addStretch();
+    dialog.setFixedSize(360, 200);
+    dialog.show();
+    app.processEvents();
+
+    check("dialog bar max disabled", dialogBar->isMaximizeEnabled() ? 0 : 1, 1);
+    check("dialog bar max hidden", dialogBar->maximizeButton()->isVisible() ? 0 : 1, 1);
+    check("dialog bar min hidden", dialogBar->minimizeButton()->isVisible() ? 0 : 1, 1);
+    check("dialog bar close visible", dialogBar->closeButton()->isVisible() ? 1 : 0, 1);
+    dialog.close();
 
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -17,9 +17,11 @@ A frameless-window library for Qt on Windows. Zero third-party dependencies. It 
 | Platform | Windows 10/11; Qt 5 builds can go down to Windows 7 |
 | Qt | Qt 5.9+ / Qt 6, C++11 and later |
 | Windows | `QWidget` only (`QMainWindow` / `QDialog` / `QWidget`); **QML is not supported** |
-| Compiler | MSVC 2015+ / MinGW |
+| Compiler | MSVC 2015+; MinGW builds, but is not covered by CI |
 
 It compiles on other platforms, but the frameless enhancements are Windows-only. Use `winframeless::FramelessWindow::isSupported()` to check.
+
+CI covers MSVC 2022 with Qt 5.15 and 6.9, including the library, examples, ctest and both build paths. Qt 5.9 and MinGW are compatibility targets without continuous regression — please include your compiler version in any issue.
 
 ## Features
 
@@ -40,7 +42,15 @@ cmake --build build
 ctest --test-dir build -C Release
 ```
 
-Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/tests/WinFramelessTests.exe`.
+Or use the preset (run it in a VS developer prompt with `QT_ROOT_DIR` pointing at your Qt kit):
+
+```bash
+cmake --preset msvc
+cmake --build --preset msvc
+ctest --preset msvc
+```
+
+Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/examples/minimal/WinFramelessMinimal.exe`, `build/examples/dialog/WinFramelessDialog.exe`, `build/tests/WinFramelessTests.exe`.
 
 qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`), or open `examples/demo/demo.pro` in Qt Creator.
 
@@ -136,7 +146,7 @@ bar->setMinimizeButtonVisible(false);
 bar->setMaximizeButtonVisible(false);
 ```
 
-When the window cannot maximize (`setResizable(false)` or Aero off), the maximize button is disabled automatically instead of remaining a dead key.
+When the window cannot maximize (`setResizable(false)` or Aero off), the maximize button is disabled automatically instead of remaining a dead key. See [`examples/dialog`](examples/dialog) for a runnable version.
 
 ### Complete minimal example
 
@@ -214,7 +224,8 @@ A hand-built `QWidget` title bar also works: `QLabel`s inside it are draggable a
 
 ## More
 
-- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore, `install()` lifetime and `TitleBar` wiring. CI also builds the demo, the minimal example and the qmake project
+- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore, `install()` lifetime and `TitleBar` wiring. CI also builds the demo, minimal, dialog and the qmake project
+- Examples: [minimal](examples/minimal) (two-line setup), [dialog](examples/dialog) (fixed-size dialog), [demo](examples/demo) (hand-built title bar and runtime switches)
 - [Manual regression checklist](docs/regression-checklist.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 - License: [MIT](LICENSE)
