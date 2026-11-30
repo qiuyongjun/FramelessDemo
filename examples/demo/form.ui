@@ -1,21 +1,25 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <class>DemoDialog</class>
- <widget class="QDialog" name="DemoDialog">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
   <property name="geometry">
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>360</width>
-    <height>220</height>
+    <width>400</width>
+    <height>300</height>
    </rect>
   </property>
   <property name="windowTitle">
-   <string>子 Dialog 演示</string>
+   <string>Form（QWidget 演示）</string>
+  </property>
+  <property name="styleSheet">
+   <string notr="true">/* 最大化时客户区内缩后露出的底色与标题栏一致，避免浅色接缝。 */
+#Form { background-color: #3a3a3a; }</string>
   </property>
   <layout class="QVBoxLayout" name="rootLayout">
    <property name="spacing">
-    <number>8</number>
+    <number>0</number>
    </property>
    <property name="leftMargin">
     <number>0</number>
@@ -77,7 +81,7 @@
          <string notr="true">color: #ffffff; background: transparent;</string>
         </property>
         <property name="text">
-         <string>子 Dialog 演示</string>
+         <string>Form · QWidget 基类接入</string>
         </property>
        </widget>
       </item>
@@ -133,35 +137,73 @@ QPushButton:hover { background: #e81123; }</string>
     </widget>
    </item>
    <item>
-    <widget class="QLabel" name="lblHint">
-     <property name="text">
-      <string>这是一个无边框子 Dialog，同样由 FramelessHelper 接入。
-拖动顶部深色标题栏可移动本对话框，
-边缘可缩放，点 × 或下方按钮关闭。</string>
+    <widget class="QWidget" name="content">
+     <property name="styleSheet">
+      <string notr="true">#content { background-color: #ffffff; }</string>
      </property>
-     <property name="wordWrap">
-      <bool>true</bool>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <spacer name="verticalSpacer">
-     <property name="orientation">
-      <enum>Qt::Vertical</enum>
-     </property>
-     <property name="sizeHint" stdset="0">
-      <size>
-       <width>20</width>
-       <height>40</height>
-      </size>
-     </property>
-    </spacer>
-   </item>
-   <item>
-    <widget class="QPushButton" name="btnOk">
-     <property name="text">
-      <string>关闭</string>
-     </property>
+     <layout class="QVBoxLayout" name="contentLayout">
+      <property name="spacing">
+       <number>8</number>
+      </property>
+      <property name="leftMargin">
+       <number>20</number>
+      </property>
+      <property name="topMargin">
+       <number>16</number>
+      </property>
+      <property name="rightMargin">
+       <number>20</number>
+      </property>
+      <property name="bottomMargin">
+       <number>16</number>
+      </property>
+      <item>
+       <widget class="QLabel" name="lblHeadline">
+        <property name="font">
+         <font>
+          <weight>75</weight>
+          <bold>true</bold>
+         </font>
+        </property>
+        <property name="text">
+         <string>任意 QWidget 也能无边框</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="lblHint">
+        <property name="text">
+         <string>通过 Qt::Window 标志作为独立顶层窗口，再组合 WinFrameless：标题栏可拖动，边缘可缩放并保留 DWM 阴影。点击 × 关闭。</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="contentSpacer">
+        <property name="orientation">
+         <enum>Qt::Vertical</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>20</width>
+          <height>40</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+      <item>
+       <widget class="QLabel" name="lblTip">
+        <property name="styleSheet">
+         <string notr="true">color: #777777;</string>
+        </property>
+        <property name="text">
+         <string>WinFrameless · QWidget 组合示例</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
     </widget>
    </item>
   </layout>

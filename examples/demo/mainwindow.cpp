@@ -46,7 +46,7 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->btnMin, &QPushButton::clicked, this, &QWidget::showMinimized);
     connect(ui->btnMax, &QPushButton::clicked, this, &MainWindow::toggleMaximized);
     connect(ui->btnClose, &QPushButton::clicked, this, &MainWindow::onCloseClicked);
-    connect(&m_helper, &FramelessHelper::maximizeButtonHoverChanged,
+    connect(&m_helper, &winframeless::FramelessWindow::maximizeButtonHoverChanged,
             this, &MainWindow::onMaximizeButtonHoverChanged);
 
     updateMaximizeButtonState();

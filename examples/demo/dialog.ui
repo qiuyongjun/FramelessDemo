@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <class>Form</class>
- <widget class="QWidget" name="Form">
+ <class>Dialog</class>
+ <widget class="QDialog" name="Dialog">
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -11,11 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>Form（QWidget 演示）</string>
-  </property>
-  <property name="styleSheet">
-   <string notr="true">/* 最大化时客户区内缩后露出的底色与标题栏一致，避免浅色接缝。 */
-#Form { background-color: #3a3a3a; }</string>
+   <string>Dialog（静态配置演示）</string>
   </property>
   <layout class="QVBoxLayout" name="rootLayout">
    <property name="spacing">
@@ -81,7 +77,7 @@
          <string notr="true">color: #ffffff; background: transparent;</string>
         </property>
         <property name="text">
-         <string>Form · QWidget 基类接入</string>
+         <string>Dialog · 静态配置（无阴影 / 不可缩放）</string>
         </property>
        </widget>
       </item>
@@ -138,9 +134,6 @@ QPushButton:hover { background: #e81123; }</string>
    </item>
    <item>
     <widget class="QWidget" name="content">
-     <property name="styleSheet">
-      <string notr="true">#content { background-color: #ffffff; }</string>
-     </property>
      <layout class="QVBoxLayout" name="contentLayout">
       <property name="spacing">
        <number>8</number>
@@ -166,14 +159,14 @@ QPushButton:hover { background: #e81123; }</string>
          </font>
         </property>
         <property name="text">
-         <string>任意 QWidget 也能无边框</string>
+         <string>关闭 Aero 阴影 + 禁止缩放</string>
         </property>
        </widget>
       </item>
       <item>
        <widget class="QLabel" name="lblHint">
         <property name="text">
-         <string>通过 Qt::Window 标志作为独立顶层窗口，再组合 FramelessHelper：标题栏可拖动，边缘可缩放并保留 DWM 阴影。点击 × 关闭。</string>
+         <string>该窗口在显示前完成静态配置：没有 DWM 阴影，边缘也不会响应缩放。标题栏仍可拖动，点击 × 关闭。</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>
@@ -199,7 +192,7 @@ QPushButton:hover { background: #e81123; }</string>
          <string notr="true">color: #777777;</string>
         </property>
         <property name="text">
-         <string>FramelessHelper · QWidget 组合示例</string>
+         <string>WinFrameless · QDialog 组合示例</string>
         </property>
        </widget>
       </item>

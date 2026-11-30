@@ -1,80 +1,123 @@
-# FramelessDemo
+# WinFrameless
 
 English | [中文](README.md)
 
-A frameless-window solution and demo for Qt on Windows. At its core is `FramelessHelper`, a zero-dependency helper that gives `QMainWindow`, `QDialog` and `QWidget` a native-looking frameless window in a few lines — while keeping system drag, resize, shadow and Windows 11 Snap Layouts.
+A frameless-window library for Qt on Windows. Zero third-party dependencies. It gives existing `QMainWindow`, `QDialog` and `QWidget` windows a native-looking frameless shell while keeping system drag, eight-direction resize, the DWM shadow, Aero Snap and Windows 11 Snap Layouts.
 
 ![Three demo windows](docs/images/demo-windows.png)
 
 <sub>Screenshot: Windows 11 / Qt 6.9.3 / 100% scaling</sub>
 
+## Compatibility
+
+| Item | Scope |
+|------|-------|
+| Platform | Windows 10/11; Qt 5 builds can go down to Windows 7 |
+| Qt | Qt 5.9+ / Qt 6, C++11 and later |
+| Windows | `QWidget` only (`QMainWindow` / `QDialog` / `QWidget`); **QML is not supported** |
+| Compiler | MSVC 2015+ / MinGW |
+
+It compiles on other platforms, but the frameless enhancements are Windows-only. Use `winframeless::FramelessWindow::isSupported()` to check.
+
 ## Features
 
-- **Frameless windows** with DWM shadow and window animations
-- **Drag & maximize**: drag the title bar to move, double-click or click the button to maximize, with Win11 Snap Layouts
-- **Eight-direction resize**: drag any edge or corner to resize
-- **Maximized margin compensation**: content is never clipped when maximized
-- **High-DPI aware**: correct behavior across monitors with different scale factors
-- **Aero Snap**: screen-edge snapping and `Win + Arrow` layouts work as usual
-- **No third-party dependencies**: only Qt and Windows system libraries
+- **Frameless windows** that keep the DWM shadow and window animations
+- **Drag & maximize**: drag the title bar, double-click or click the button, with Win11 Snap Layouts
+- **Eight-direction resize** from any edge or corner
+- **Maximized margin compensation** so content is never clipped
+- **High-DPI aware** across monitors with different scale factors
+- **Aero Snap**: screen-edge snapping and `Win + Arrow` work as usual
+- **No third-party dependencies**: Qt and Windows system libraries only
 
-## Demo
-
-The app opens three windows on startup, one for each supported base class:
-
-| Window | Base class | Description |
-|--------|------------|-------------|
-| Demo panel | `QMainWindow` | Title bar buttons, Aero/resize switches, margin controls, log, modal dialog |
-| Static config | `QDialog` | No shadow, not resizable, title bar still draggable |
-| Widget window | `QWidget` | Any `QWidget` subclass can opt in |
-
-![Main window](docs/images/main-window.png)
-
-## Run
+## Build
 
 ```bash
-qmake FramelessDemo.pro
-# MSVC: nmake or jom; MinGW: mingw32-make
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt install dir>
+cmake --build build
+ctest --test-dir build -C Release
 ```
 
-You can also open `FramelessDemo.pro` in Qt Creator and run it directly.
+Outputs: `build/src/WinFrameless.lib`, `build/examples/demo/WinFramelessDemo.exe`, `build/tests/WinFramelessTests.exe`.
 
-**Requirements**: Windows 10/11 (Qt 5 builds can go down to Windows 7); Qt 5.9+ or Qt 6; MSVC 2015+ or MinGW.
+qmake users: `cd examples/demo && qmake demo.pro && nmake` (MinGW: `mingw32-make`), or open `examples/demo/demo.pro` in Qt Creator.
 
 ## Integrate
 
-qmake — one line:
+### CMake
 
-```qmake
-include(path/to/FramelessBase/frameless.pri)
-```
-
-CMake — two lines:
+FetchContent is recommended (replace the URL with this repository):
 
 ```cmake
-add_subdirectory(path/to/FramelessBase)
-target_link_libraries(MyApp PRIVATE FramelessHelper::FramelessHelper)
+include(FetchContent)
+FetchContent_Declare(winframeless
+    GIT_REPOSITORY <your-repo-url>
+    GIT_TAG v1.0.0)
+FetchContent_MakeAvailable(winframeless)
+
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
 ```
 
-Then wire up your window in two steps:
+`add_subdirectory(path/to/WinFrameless)` is equivalent for a local checkout; after installing, `find_package(WinFrameless REQUIRED)` also works.
+
+When consumed as a subdirectory, examples and tests are off by default. Turn them on with `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS`.
+
+### qmake
+
+```qmake
+include(path/to/src/winframeless.pri)
+```
+
+## Wiring a window
+
+Pick one of two styles.
+
+### A. `install()` (recommended)
+
+Call it in the constructor, before `show()`:
 
 ```cpp
-// 1. Set the frameless flag before the window is shown
-setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
-ui->setupUi(this);
+#include <winframeless.h>
 
-// 2. Bind the title bar; the second argument is an optional Win11 maximize button
-m_helper.attach(ui->titleBar, ui->btnMaximize);
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+{
+    auto *helper = winframeless::FramelessWindow::install(this);
+    ui->setupUi(this);
+    helper->attach(ui->titleBar, ui->btnMax);
+}
 ```
 
-Labels (`QLabel`) inside the title bar are draggable automatically, while buttons remain clickable. Native messages and window events are handled by the helper — no `nativeEvent()` or `event()` override needed.
+`install()` adds `Qt::FramelessWindowHint`, `Qt::WindowSystemMenuHint` and, for `QWidget` subclasses, `Qt::Window`. The helper is owned by the window, so no extra member is needed; repeated calls return the same instance.
+
+### B. As a member
+
+The helper must outlive the window's destruction, which a member declaration guarantees:
+
+```cpp
+class MainWindow : public QMainWindow
+{
+    // ...
+private:
+    winframeless::FramelessWindow m_helper;
+};
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
+{
+    // Flags must be set before the native window is created
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+
+    ui->setupUi(this);
+    m_helper.attach(ui->titleBar, ui->btnMax);
+}
+```
+
+Labels (`QLabel`) in the title bar are draggable automatically; buttons stay clickable. Native messages and window events are handled by the helper — no `nativeEvent()` or `event()` override is needed.
 
 ### Complete minimal example
 
-No `.ui` file required — just one window and one title bar:
+No `.ui` file required:
 
 ```cpp
-#include "FramelessHelper.h"
+#include <winframeless.h>
 
 #include <QApplication>
 #include <QLabel>
@@ -84,12 +127,10 @@ No `.ui` file required — just one window and one title bar:
 class HelloWindow : public QWidget
 {
 public:
-    HelloWindow() : m_helper(this)
+    HelloWindow()
     {
-        // QWidget is a child widget by default; Qt::Window makes it top-level
-        setWindowFlags(windowFlags() | Qt::Window | Qt::FramelessWindowHint);
+        auto *helper = winframeless::FramelessWindow::install(this);
 
-        // Simplest title bar: the whole QLabel is draggable automatically
         auto *titleBar = new QLabel("Hello Frameless", this);
         titleBar->setFixedHeight(32);
         titleBar->setStyleSheet("background:#3a3a3a; color:white; padding-left:10px;");
@@ -99,11 +140,8 @@ public:
         layout->addWidget(titleBar);
         layout->addStretch();
 
-        m_helper.attach(titleBar);
+        helper->attach(titleBar);
     }
-
-private:
-    FramelessHelper m_helper;
 };
 
 int main(int argc, char *argv[])
@@ -116,24 +154,40 @@ int main(int argc, char *argv[])
 }
 ```
 
-If the title bar is a `QWidget` with buttons, those buttons also stay clickable without extra setup.
+A title bar that is a `QWidget` with buttons also works with no extra setup.
+
+## API
+
+| API | Purpose |
+|-----|---------|
+| `install(window)` | Sets the window flags and returns a window-owned helper; idempotent |
+| `attach(titleBar, maxButton)` | Binds the title bar and maximize button in one call; passing `nullptr` clears an existing button |
+| `setResizable(bool)` | Enables resize; disabling also removes maximize semantics |
+| `setAeroEnabled(bool)` | Master switch for the system shadow and maximize semantics |
+| `setResizeBorderWidth(int)` | Resize hit area in logical pixels, default 4 |
+| `toggleMaximized()` | Maximize/restore through system semantics |
+| `isSupported()` | Whether enhancements are active on this platform |
+| `maximizeButtonHoverChanged(bool)` | Hover changes on the maximize button (system-owned area; draw it yourself) |
+| `WINFRAMELESS_VERSION` | Compile-time version, comparable with `WINFRAMELESS_VERSION_CHECK(major, minor, patch)` |
 
 ## FAQ
 
-**Why is there no hover highlight on the maximize button?** The system owns that hit area. Listen to `maximizeButtonHoverChanged` and draw the hover state yourself.
+**No hover highlight on the maximize button?** The system owns that area. Listen to `maximizeButtonHoverChanged` and paint the hover state yourself.
 
-**Why is there an 8px border when maximized?** Set the top-level window background to the same color as the title bar.
+**An 8px border appears when maximized?** Set the top-level window background to the same color as the title bar.
 
 **No shadow, or maximize does not work?** Aero may be disabled, or DWM composition is off.
 
+**The title bar does not drag?** Check, in order: `attach()` is called after `setupUi()`; the title bar belongs to the host window; it is not an interactive widget such as a button (use `addDragWidget()` to opt one in explicitly).
+
 **Does it work with QML?** No. Only QWidget windows are supported.
 
-**Other platforms?** It compiles, but frameless behavior is Windows-only. Use `FramelessHelper::isSupported()` to check.
+**Other platforms?** It compiles, but enhancements are Windows-only.
 
 **Qt 5 cross-monitor DPI does not work?** Embed a `PerMonitorV2` manifest in the executable.
 
 ## More
 
-- [Automated tests](tests/): built and run on Windows with both Qt 5.15 and Qt 6.9; covers hit-test codes, hover signal, maximize/restore. CI also compiles the demo app
+- [Automated tests](tests/): built and run on Windows with Qt 5.15 and Qt 6.9; covers hit-test codes, hover signals, maximize/restore and `install()` lifetime. CI also builds the demo and the qmake project
 - [Manual regression checklist](docs/regression-checklist.md)
 - License: [MIT](LICENSE)

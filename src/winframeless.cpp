@@ -1,4 +1,4 @@
-#include "FramelessHelper.h"
+#include "winframeless.h"
 
 #include <QAbstractButton>
 #include <QDebug>
@@ -6,6 +6,8 @@
 #include <QLabel>
 #include <QTimer>
 #include <QWidget>
+
+namespace winframeless {
 
 #ifdef Q_OS_WIN
 #include <Windows.h>
@@ -80,7 +82,7 @@ QPoint qtGlobalPosFromClient(HWND hwnd, QWidget *owner, LPARAM lParam)
 } // namespace
 #endif
 
-FramelessHelper::FramelessHelper(QWidget *owner) :
+FramelessWindow::FramelessWindow(QWidget *owner) :
     QObject(nullptr),
     m_owner(owner),
     m_borderWidth(4),
@@ -103,7 +105,7 @@ FramelessHelper::FramelessHelper(QWidget *owner) :
     owner->installEventFilter(this);
 }
 
-FramelessHelper::~FramelessHelper()
+FramelessWindow::~FramelessWindow()
 {
 #ifdef Q_OS_WIN
     uninstallNativeHook();
@@ -112,7 +114,7 @@ FramelessHelper::~FramelessHelper()
         m_owner->removeEventFilter(this);
 }
 
-bool FramelessHelper::isSupported()
+bool FramelessWindow::isSupported()
 {
 #ifdef Q_OS_WIN
     // Win7 关闭 DWM 合成时没有阴影与贴靠语义，提前返回不支持。
@@ -123,7 +125,39 @@ bool FramelessHelper::isSupported()
 #endif
 }
 
-void FramelessHelper::attach(QWidget *titleBar, QWidget *maximizeButton)
+FramelessWindow *FramelessWindow::install(QWidget *window)
+{
+    if (!window)
+        return nullptr;
+
+    // 幂等：已经装过就直接返回，避免同一窗口挂两个事件过滤器与窗口过程。
+    if (FramelessWindow *existing =
+            window->findChild<FramelessWindow *>(QString(), Qt::FindDirectChildrenOnly)) {
+        return existing;
+    }
+
+    const Qt::WindowFlags flags = window->windowFlags();
+    Qt::WindowFlags updated = flags | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint;
+    // QWidget 默认是子部件，Qt::Window 才能让它成为独立顶层窗口。
+    if (!window->isWindow())
+        updated |= Qt::Window;
+
+    if (updated != flags) {
+        // 可见窗口改标志会销毁并重建原生窗口，钩子与最大化状态都会丢。
+        if (window->isVisible()) {
+            qWarning("winframeless::FramelessWindow::install: 窗口已显示，"
+                     "改变窗口标志会重建原生窗口；请在 show() 之前调用。");
+        }
+        window->setWindowFlags(updated);
+    }
+
+    FramelessWindow *helper = new FramelessWindow(window);
+    // 由 window 持有：调用方不必再声明成员，也不会漏掉析构顺序。
+    helper->setParent(window);
+    return helper;
+}
+
+void FramelessWindow::attach(QWidget *titleBar, QWidget *maximizeButton)
 {
     setTitleBar(titleBar);
     // 无条件设置：重新 attach 时传 nullptr 可清掉旧的最大化按钮。
@@ -131,12 +165,12 @@ void FramelessHelper::attach(QWidget *titleBar, QWidget *maximizeButton)
     apply();
 }
 
-void FramelessHelper::setAutoDetectDragWidgets(bool enabled)
+void FramelessWindow::setAutoDetectDragWidgets(bool enabled)
 {
     m_autoDetectDragWidgets = enabled;
 }
 
-void FramelessHelper::setResizable(bool resizable)
+void FramelessWindow::setResizable(bool resizable)
 {
     m_resizable = resizable;
     if (!canMaximize()) {
@@ -147,12 +181,12 @@ void FramelessHelper::setResizable(bool resizable)
     applyNativeStyle();
 }
 
-void FramelessHelper::setResizeBorderWidth(int width)
+void FramelessWindow::setResizeBorderWidth(int width)
 {
     m_borderWidth = qMax(1, width);
 }
 
-void FramelessHelper::setTitleBar(QWidget *titleBar)
+void FramelessWindow::setTitleBar(QWidget *titleBar)
 {
     if (m_titleBar.data() == titleBar)
         return;
@@ -160,7 +194,7 @@ void FramelessHelper::setTitleBar(QWidget *titleBar)
     // 标题栏必须位于宿主窗口内，否则 mapFromGlobal/childAt 永远命中不到。
     if (titleBar && m_owner && titleBar != m_owner
             && titleBar->window() != m_owner.data()) {
-        qWarning("FramelessHelper::setTitleBar: 标题栏必须是宿主窗口内的控件，"
+        qWarning("FramelessWindow::setTitleBar: 标题栏必须是宿主窗口内的控件，"
                  "否则命中测试不会生效。");
     }
 
@@ -169,13 +203,18 @@ void FramelessHelper::setTitleBar(QWidget *titleBar)
     m_dragWidgets.clear();
 }
 
-void FramelessHelper::addDragWidget(QWidget *widget)
+QWidget *FramelessWindow::titleBar() const
+{
+    return m_titleBar.data();
+}
+
+void FramelessWindow::addDragWidget(QWidget *widget)
 {
     if (!widget)
         return;
 
     if (m_owner && widget->window() != m_owner.data()) {
-        qWarning("FramelessHelper::addDragWidget: 控件不在宿主窗口内，"
+        qWarning("FramelessWindow::addDragWidget: 控件不在宿主窗口内，"
                  "拖动命中不会生效。");
     }
 
@@ -186,13 +225,13 @@ void FramelessHelper::addDragWidget(QWidget *widget)
     m_dragWidgets.append(QPointer<QWidget>(widget));
 }
 
-void FramelessHelper::setMaximizeButton(QWidget *button)
+void FramelessWindow::setMaximizeButton(QWidget *button)
 {
     if (m_maximizeButton.data() == button)
         return;
 
     if (button && m_owner && button->window() != m_owner.data()) {
-        qWarning("FramelessHelper::setMaximizeButton: 按钮不在宿主窗口内，"
+        qWarning("FramelessWindow::setMaximizeButton: 按钮不在宿主窗口内，"
                  "HTMAXBUTTON 命中不会生效。");
     }
 
@@ -202,7 +241,12 @@ void FramelessHelper::setMaximizeButton(QWidget *button)
     m_maximizeButton = button;
 }
 
-void FramelessHelper::setAeroEnabled(bool enabled)
+QWidget *FramelessWindow::maximizeButton() const
+{
+    return m_maximizeButton.data();
+}
+
+void FramelessWindow::setAeroEnabled(bool enabled)
 {
     m_aeroEnabled = enabled;
     if (!canMaximize()) {
@@ -213,12 +257,12 @@ void FramelessHelper::setAeroEnabled(bool enabled)
     applyNativeStyle();
 }
 
-void FramelessHelper::apply()
+void FramelessWindow::apply()
 {
     applyNativeStyle();
 }
 
-void FramelessHelper::setContentsMargins(const QMargins &margins)
+void FramelessWindow::setContentsMargins(const QMargins &margins)
 {
     // 显式设定即视为新的基线：后续最大化补偿在此之上叠加。
     m_margins = margins;
@@ -227,19 +271,19 @@ void FramelessHelper::setContentsMargins(const QMargins &margins)
         m_owner->setContentsMargins(m_margins + m_frames);
 }
 
-void FramelessHelper::setContentsMargins(int left, int top, int right, int bottom)
+void FramelessWindow::setContentsMargins(int left, int top, int right, int bottom)
 {
     setContentsMargins(QMargins(left, top, right, bottom));
 }
 
-QMargins FramelessHelper::contentsMargins() const
+QMargins FramelessWindow::contentsMargins() const
 {
     if (!m_owner)
         return m_margins;
     return m_owner->contentsMargins() - m_frames;
 }
 
-QRect FramelessHelper::contentsRect() const
+QRect FramelessWindow::contentsRect() const
 {
     if (!m_owner)
         return QRect();
@@ -250,7 +294,7 @@ QRect FramelessHelper::contentsRect() const
     return rect;
 }
 
-void FramelessHelper::getContentsMargins(int *left, int *top, int *right, int *bottom) const
+void FramelessWindow::getContentsMargins(int *left, int *top, int *right, int *bottom) const
 {
     const QMargins margins = contentsMargins();
     if (left)
@@ -263,7 +307,7 @@ void FramelessHelper::getContentsMargins(int *left, int *top, int *right, int *b
         *bottom = margins.bottom();
 }
 
-void FramelessHelper::ensureBaseMargins()
+void FramelessWindow::ensureBaseMargins()
 {
     // 基线必须在 setupUi 之后采集：helper 在宿主的初始化列表中构造，若在构造函数
     // 里快照，设计器给根布局设置的非零边距会在首次最大化时被 (0,0,0,0) 覆盖，
@@ -275,7 +319,7 @@ void FramelessHelper::ensureBaseMargins()
     m_marginsCaptured = true;
 }
 
-void FramelessHelper::syncMaximizeButtonHint()
+void FramelessWindow::syncMaximizeButtonHint()
 {
     if (!m_owner)
         return;
@@ -301,7 +345,7 @@ void FramelessHelper::syncMaximizeButtonHint()
     m_owner->setWindowFlags(updatedFlags);
 }
 
-void FramelessHelper::restoreIfCannotMaximize()
+void FramelessWindow::restoreIfCannotMaximize()
 {
     // 最大化入口（最大化按钮、双击标题栏、Win+Up）都建立在"可缩放 + Aero"之上，
     // 两者被关闭后 toggleMaximized() 会直接返回。若窗口此时仍停在最大化状态，
@@ -320,7 +364,7 @@ void FramelessHelper::restoreIfCannotMaximize()
     m_owner->showNormal();
 }
 
-void FramelessHelper::applyNativeStyle()
+void FramelessWindow::applyNativeStyle()
 {
 #ifdef Q_OS_WIN
     if (!m_owner)
@@ -388,7 +432,7 @@ void FramelessHelper::applyNativeStyle()
 #endif
 }
 
-void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
+void FramelessWindow::updateMaximizedMargins(bool maximized, unsigned int dpi)
 {
 #ifdef Q_OS_WIN
     if (!m_owner)
@@ -448,7 +492,7 @@ void FramelessHelper::updateMaximizedMargins(bool maximized, unsigned int dpi)
 #endif
 }
 
-bool FramelessHelper::isListedDragWidget(QWidget *widget) const
+bool FramelessWindow::isListedDragWidget(QWidget *widget) const
 {
     for (const QPointer<QWidget> &item : m_dragWidgets) {
         if (item.data() == widget)
@@ -457,7 +501,7 @@ bool FramelessHelper::isListedDragWidget(QWidget *widget) const
     return false;
 }
 
-bool FramelessHelper::isDragWidget(QWidget *widget) const
+bool FramelessWindow::isDragWidget(QWidget *widget) const
 {
     if (!widget)
         return false;
@@ -485,13 +529,13 @@ bool FramelessHelper::isDragWidget(QWidget *widget) const
     return false;
 }
 
-bool FramelessHelper::canMaximize() const
+bool FramelessWindow::canMaximize() const
 {
     // 与 applyNativeStyle() 的 WS_MAXIMIZEBOX 语义保持一致。
     return m_resizable && m_aeroEnabled;
 }
 
-bool FramelessHelper::isMaximizeButtonPoint(const QPoint &globalPos) const
+bool FramelessWindow::isMaximizeButtonPoint(const QPoint &globalPos) const
 {
     QWidget *button = m_maximizeButton.data();
     if (!button || !button->isVisible())
@@ -500,7 +544,7 @@ bool FramelessHelper::isMaximizeButtonPoint(const QPoint &globalPos) const
     return button->rect().contains(button->mapFromGlobal(globalPos));
 }
 
-void FramelessHelper::updateMaximizeButtonHover(bool inside)
+void FramelessWindow::updateMaximizeButtonHover(bool inside)
 {
     if (!m_maximizeButton)
         return;
@@ -515,7 +559,7 @@ void FramelessHelper::updateMaximizeButtonHover(bool inside)
     emit maximizeButtonHoverChanged(inside);
 }
 
-void FramelessHelper::pressMaximizeButton()
+void FramelessWindow::pressMaximizeButton()
 {
     m_maximizePressed = true;
     // 调用方已确认指针落在按钮内；即便没有前置 WM_NCMOUSEMOVE 也要建立悬停态，
@@ -525,7 +569,7 @@ void FramelessHelper::pressMaximizeButton()
         button->setDown(true);
 }
 
-void FramelessHelper::finishMaximizeButtonPress(const QPoint &globalPos)
+void FramelessWindow::finishMaximizeButtonPress(const QPoint &globalPos)
 {
     m_maximizePressed = false;
 
@@ -543,7 +587,7 @@ void FramelessHelper::finishMaximizeButtonPress(const QPoint &globalPos)
 #endif
 }
 
-void FramelessHelper::cancelMaximizeButtonPress()
+void FramelessWindow::cancelMaximizeButtonPress()
 {
     if (!m_maximizePressed)
         return;
@@ -563,7 +607,7 @@ void FramelessHelper::cancelMaximizeButtonPress()
 #endif
 }
 
-void FramelessHelper::releaseMaximizeButton()
+void FramelessWindow::releaseMaximizeButton()
 {
     QWidget *target = m_maximizeButton.data();
     if (!target)
@@ -584,7 +628,7 @@ void FramelessHelper::releaseMaximizeButton()
         QTimer::singleShot(0, target, [this]() { toggleMaximized(); });
 }
 
-void FramelessHelper::toggleMaximized()
+void FramelessWindow::toggleMaximized()
 {
     if (!m_owner || !canMaximize())
         return;
@@ -608,7 +652,7 @@ void FramelessHelper::toggleMaximized()
         m_owner->showMaximized();
 }
 
-bool FramelessHelper::nativeEvent(const QByteArray &eventType, void *message,
+bool FramelessWindow::nativeEvent(const QByteArray &eventType, void *message,
                                   NativeEventResult *result)
 {
 #ifdef Q_OS_WIN
@@ -632,7 +676,7 @@ bool FramelessHelper::nativeEvent(const QByteArray &eventType, void *message,
 }
 
 #ifdef Q_OS_WIN
-bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *result)
+bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *result)
 {
     if (!m_owner)
         return false;
@@ -810,7 +854,7 @@ bool FramelessHelper::handleWindowsMessage(void *message, NativeEventResult *res
 }
 #endif
 
-void FramelessHelper::handleWindowStateChange()
+void FramelessWindow::handleWindowStateChange()
 {
     if (!m_owner)
         return;
@@ -829,7 +873,7 @@ void FramelessHelper::handleWindowStateChange()
     m_maximizedMarginsApplied = false;
 }
 
-void FramelessHelper::handleEvent(QEvent *event)
+void FramelessWindow::handleEvent(QEvent *event)
 {
     if (!event)
         return;
@@ -844,7 +888,7 @@ void FramelessHelper::handleEvent(QEvent *event)
         if (event->type() == QEvent::Show && !m_windowFlagWarned && m_owner
                 && !m_owner->isWindow()) {
             m_windowFlagWarned = true;
-            qWarning("FramelessHelper: owner 不是顶层窗口。QWidget 派生宿主需添加 "
+            qWarning("winframeless: owner 不是顶层窗口。QWidget 派生宿主需添加 "
                      "Qt::Window 标志，否则无边框效果不会生效。");
         }
         // Qt 重建原生窗口后自定义样式位与 WS_MAXIMIZEBOX 会丢失，重新应用一次。
@@ -855,7 +899,7 @@ void FramelessHelper::handleEvent(QEvent *event)
     }
 }
 
-bool FramelessHelper::eventFilter(QObject *watched, QEvent *event)
+bool FramelessWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_owner.data())
         handleEvent(event);
@@ -864,17 +908,17 @@ bool FramelessHelper::eventFilter(QObject *watched, QEvent *event)
 
 #ifdef Q_OS_WIN
 
-struct FramelessHelperNativeHook
+struct NativeHook
 {
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message,
                                       WPARAM wParam, LPARAM lParam);
 };
 
-LRESULT CALLBACK FramelessHelperNativeHook::windowProc(HWND hwnd, UINT message,
+LRESULT CALLBACK NativeHook::windowProc(HWND hwnd, UINT message,
                                                        WPARAM wParam, LPARAM lParam)
 {
-    FramelessHelper *self = static_cast<FramelessHelper *>(
-            GetPropW(hwnd, L"FramelessHelper.Instance"));
+    FramelessWindow *self = static_cast<FramelessWindow *>(
+            GetPropW(hwnd, L"WinFrameless.Instance"));
     if (!self)
         return DefWindowProcW(hwnd, message, wParam, lParam);
 
@@ -887,7 +931,7 @@ LRESULT CALLBACK FramelessHelperNativeHook::windowProc(HWND hwnd, UINT message,
     msg.pt.x = 0;
     msg.pt.y = 0;
 
-    FramelessHelper::NativeEventResult result = 0;
+    FramelessWindow::NativeEventResult result = 0;
     if (self->handleWindowsMessage(&msg, &result))
         return static_cast<LRESULT>(result);
 
@@ -899,7 +943,7 @@ LRESULT CALLBACK FramelessHelperNativeHook::windowProc(HWND hwnd, UINT message,
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-void FramelessHelper::installNativeHook()
+void FramelessWindow::installNativeHook()
 {
     if (!m_owner)
         return;
@@ -910,10 +954,10 @@ void FramelessHelper::installNativeHook()
 
     // 一个窗口只允许一个 helper 接管：属性已被别的实例占用时再挂接，会让两个
     // 窗口过程互相回调形成死循环，这里直接放弃并保持原状。
-    void *const existing = GetPropW(hwnd, L"FramelessHelper.Instance");
+    void *const existing = GetPropW(hwnd, L"WinFrameless.Instance");
     if (existing && existing != static_cast<void *>(this)) {
-        qWarning("FramelessHelper::installNativeHook: 该窗口已被另一个 "
-                 "FramelessHelper 接管，本次挂接被忽略。");
+        qWarning("FramelessWindow::installNativeHook: 该窗口已被另一个 "
+                 "FramelessWindow 接管，本次挂接被忽略。");
         return;
     }
 
@@ -921,24 +965,24 @@ void FramelessHelper::installNativeHook()
     // 若 Qt 重建了窗口过程，则重新挂接并把当前过程记为新的旧过程。
     const LONG_PTR currentProc = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
     if (m_hookHwnd == hwnd
-            && currentProc == reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc))
+            && currentProc == reinterpret_cast<LONG_PTR>(&NativeHook::windowProc))
         return;
 
     // WinIdChange 后旧句柄已经销毁，直接在新句柄上重新挂接。
     m_hookHwnd = hwnd;
     m_oldWndProc = nullptr;
-    SetPropW(hwnd, L"FramelessHelper.Instance", this);
+    SetPropW(hwnd, L"WinFrameless.Instance", this);
 
     const LONG_PTR oldProc = SetWindowLongPtrW(
                 hwnd, GWLP_WNDPROC,
-                reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc));
+                reinterpret_cast<LONG_PTR>(&NativeHook::windowProc));
     if (!oldProc) {
-        RemovePropW(hwnd, L"FramelessHelper.Instance");
+        RemovePropW(hwnd, L"WinFrameless.Instance");
         m_hookHwnd = nullptr;
         return;
     }
 
-    if (oldProc == reinterpret_cast<LONG_PTR>(&FramelessHelperNativeHook::windowProc)) {
+    if (oldProc == reinterpret_cast<LONG_PTR>(&NativeHook::windowProc)) {
         // 取回的"旧过程"就是自己：真正的旧过程已无从得知（属性曾丢失后重装）。
         // 记成旧过程会让 windowProc 调用自身造成无限递归，故留空由默认过程兜底；
         // 属性保留，消息仍能路由到本实例。
@@ -948,7 +992,7 @@ void FramelessHelper::installNativeHook()
     m_oldWndProc = reinterpret_cast<void *>(oldProc);
 }
 
-void FramelessHelper::uninstallNativeHook()
+void FramelessWindow::uninstallNativeHook()
 {
     HWND hwnd = reinterpret_cast<HWND>(m_hookHwnd);
     void *oldProc = m_oldWndProc;
@@ -959,9 +1003,11 @@ void FramelessHelper::uninstallNativeHook()
 
     // 属性无条件移除：即便旧过程已不可知（见 installNativeHook 的自调用防护），
     // 也不能把 this 留在窗口上——helper 销毁后窗口过程会拿到悬空指针。
-    RemovePropW(hwnd, L"FramelessHelper.Instance");
+    RemovePropW(hwnd, L"WinFrameless.Instance");
     if (oldProc)
         SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(oldProc));
 }
 
 #endif // Q_OS_WIN
+
+} // namespace winframeless

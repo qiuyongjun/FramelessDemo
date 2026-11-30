@@ -1,4 +1,4 @@
-#include "FramelessHelper.h"
+#include <winframeless.h>
 
 #include <QApplication>
 #include <QHBoxLayout>
@@ -60,7 +60,7 @@ int main(int argc, char *argv[])
 #ifndef Q_OS_WIN
     Q_UNUSED(argc)
     Q_UNUSED(argv)
-    std::printf("SKIP: FramelessHelper 仅在 Windows 上生效\n");
+    std::printf("SKIP: WinFrameless 仅在 Windows 上生效\n");
     return 0;
 #else
     QApplication app(argc, argv);
@@ -90,14 +90,14 @@ int main(int argc, char *argv[])
     layout->addWidget(titleBar);
     layout->addStretch();
 
-    FramelessHelper helper(&window);
+    winframeless::FramelessWindow helper(&window);
     helper.attach(titleBar, maxButton);
     QObject::connect(maxButton, &QPushButton::clicked,
-                     &helper, &FramelessHelper::toggleMaximized);
+                     &helper, &winframeless::FramelessWindow::toggleMaximized);
 
     int hoverEvents = 0;
     bool hovered = false;
-    QObject::connect(&helper, &FramelessHelper::maximizeButtonHoverChanged,
+    QObject::connect(&helper, &winframeless::FramelessWindow::maximizeButtonHoverChanged,
                      [&hoverEvents, &hovered](bool inside) {
         ++hoverEvents;
         hovered = inside;
@@ -116,7 +116,7 @@ int main(int argc, char *argv[])
           (clientRect.right - clientRect.left == windowRect.right - windowRect.left
            && clientRect.bottom - clientRect.top == windowRect.bottom - windowRect.top) ? 1 : 0,
           1);
-    check("platform supported", FramelessHelper::isSupported() ? 1 : 0, 1);
+    check("platform supported", winframeless::FramelessWindow::isSupported() ? 1 : 0, 1);
 
     const QPoint labelPos = title->mapTo(&window, title->rect().center());
     const QPoint minPos = minButton->mapTo(&window, minButton->rect().center());
@@ -208,6 +208,28 @@ int main(int argc, char *argv[])
     check("margins restored", window.contentsMargins() == QMargins() ? 1 : 0, 1);
 
     helper.setResizable(true);
+
+    // install()：自设窗口标志、重复调用幂等、随 owner 一起销毁。
+    // helper 作为 owner 的子对象，删除窗口时必须能安全摘掉窗口过程与事件过滤器。
+    QWidget *installedWindow = new QWidget;
+    auto *installed = winframeless::FramelessWindow::install(installedWindow);
+    check("install returns helper", installed != nullptr ? 1 : 0, 1);
+    check("install sets frameless",
+          (installedWindow->windowFlags() & Qt::FramelessWindowHint) ? 1 : 0, 1);
+    check("install makes top level", installedWindow->isWindow() ? 1 : 0, 1);
+    check("install keeps system menu",
+          (installedWindow->windowFlags() & Qt::WindowSystemMenuHint) ? 1 : 0, 1);
+    check("install is idempotent",
+          winframeless::FramelessWindow::install(installedWindow) == installed ? 1 : 0, 1);
+
+    installedWindow->resize(200, 160);
+    installedWindow->show();
+    app.processEvents();
+    check("installed window is native",
+          installedWindow->internalWinId() != 0 ? 1 : 0, 1);
+    delete installedWindow;
+    app.processEvents();
+    check("install lifetime survives", 1, 1);
 
     std::printf("%s (%d failure)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;

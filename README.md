@@ -1,12 +1,23 @@
-# FramelessDemo
+# WinFrameless
 
 [English](README.en.md) | 中文
 
-Windows 下的 Qt 无边框窗口方案与演示程序。核心是一个零第三方依赖的 `FramelessHelper`，几行代码即可让 `QMainWindow`、`QDialog`、`QWidget` 拥有原生质感的无边框外观，同时保留系统拖动、缩放、阴影与 Windows 11 贴靠布局。
+Windows 上的 Qt 无边框窗口库。零第三方依赖，给现有 `QMainWindow`、`QDialog`、`QWidget` 加上原生质感的无边框外观，同时保留系统拖动、八向缩放、DWM 阴影、Aero Snap 与 Windows 11 贴靠布局。
 
 ![三个演示窗口](docs/images/demo-windows.png)
 
 <sub>截图环境：Windows 11 / Qt 6.9.3 / 100% 缩放</sub>
+
+## 兼容性
+
+| 项目 | 范围 |
+|------|------|
+| 平台 | Windows 10/11；Qt 5 构建可低至 Windows 7 |
+| Qt | Qt 5.9+ / Qt 6，C++11 起 |
+| 窗口 | `QWidget` 体系（`QMainWindow` / `QDialog` / `QWidget`）；**不支持 QML** |
+| 编译器 | MSVC 2015+ / MinGW |
+
+非 Windows 平台可以编译，但不会启用无边框增强；用 `winframeless::FramelessWindow::isSupported()` 判断。
 
 ## 功能
 
@@ -18,63 +29,95 @@ Windows 下的 Qt 无边框窗口方案与演示程序。核心是一个零第�
 - **Aero Snap**：拖到屏幕边缘分屏、`Win + 方向键` 贴靠均可用
 - **零第三方依赖**：只需 Qt 与 Windows 系统库
 
-## 运行效果
-
-程序启动后同时显示三个窗口，分别演示三种宿主基类：
-
-| 窗口 | 基类 | 说明 |
-|------|------|------|
-| 演示面板 | `QMainWindow` | 标题栏三键、Aero/缩放开关、边距调节、操作日志、模态子对话框 |
-| 静态配置 | `QDialog` | 无阴影、不可缩放，标题栏仍可拖动 |
-| Widget 窗口 | `QWidget` | 任意 `QWidget` 派生类均可接入 |
-
-![主窗口](docs/images/main-window.png)
-
-## 快速运行
+## 快速开始
 
 ```bash
-qmake FramelessDemo.pro
-# MSVC：nmake 或 jom；MinGW：mingw32-make
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt 安装目录>
+cmake --build build
+ctest --test-dir build -C Release
 ```
 
-也可以用 Qt Creator 打开 `FramelessDemo.pro` 直接运行。
+产物：`build/src/WinFrameless.lib`、`build/examples/demo/WinFramelessDemo.exe`、`build/tests/WinFramelessTests.exe`。
 
-**环境要求**：Windows 10/11（Qt 5 构建可低至 Windows 7）；Qt 5.9+ 或 Qt 6；MSVC 2015+ 或 MinGW。
+qmake 用户：`cd examples/demo && qmake demo.pro && nmake`（MinGW 用 `mingw32-make`），也可以用 Qt Creator 打开 `examples/demo/demo.pro`。
 
 ## 接入项目
 
-qmake 加入一行：
+### CMake
 
-```qmake
-include(path/to/FramelessBase/frameless.pri)
-```
-
-CMake 加入两行：
+推荐 FetchContent（把地址换成本仓库地址）：
 
 ```cmake
-add_subdirectory(path/to/FramelessBase)
-target_link_libraries(MyApp PRIVATE FramelessHelper::FramelessHelper)
+include(FetchContent)
+FetchContent_Declare(winframeless
+    GIT_REPOSITORY <your-repo-url>
+    GIT_TAG v1.0.0)
+FetchContent_MakeAvailable(winframeless)
+
+target_link_libraries(MyApp PRIVATE WinFrameless::WinFrameless)
 ```
 
-窗口代码只需两步：
+本仓库就在本地时，`add_subdirectory(path/to/WinFrameless)` 等价；安装后也可以用 `find_package(WinFrameless REQUIRED)` 配合 `WinFrameless::WinFrameless`。
+
+作为子目录接入时默认不构建示例与测试，需要时显式打开 `WINFRAMELESS_BUILD_EXAMPLES` / `WINFRAMELESS_BUILD_TESTS`。
+
+### qmake
+
+```qmake
+include(path/to/src/winframeless.pri)
+```
+
+## 窗口代码
+
+两种写法，二选一。
+
+### A. `install()`（推荐）
+
+在构造函数里、`show()` 之前调用：
 
 ```cpp
-// 1. 显示前设置无边框标志
-setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
-ui->setupUi(this);
+#include <winframeless.h>
 
-// 2. 绑定标题栏；第二个参数是可选的 Win11 最大化按钮
-m_helper.attach(ui->titleBar, ui->btnMaximize);
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+{
+    auto *helper = winframeless::FramelessWindow::install(this);
+    ui->setupUi(this);
+    helper->attach(ui->titleBar, ui->btnMax);
+}
+```
+
+`install()` 会自动补上 `Qt::FramelessWindowHint`、`Qt::WindowSystemMenuHint`，以及 `QWidget` 派生类缺少的 `Qt::Window`；helper 由窗口持有，不需要额外的成员声明，重复调用返回同一实例。
+
+### B. 作为成员
+
+helper 必须晚于窗口销毁，声明成成员即可满足：
+
+```cpp
+class MainWindow : public QMainWindow
+{
+    // ...
+private:
+    winframeless::FramelessWindow m_helper;
+};
+
+MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
+{
+    // 标志必须在原生窗口创建前设置
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+
+    ui->setupUi(this);
+    m_helper.attach(ui->titleBar, ui->btnMax);
+}
 ```
 
 标题栏中的文字（`QLabel`）自动支持拖动，按钮保持可点击，无需额外配置。原生消息与窗口事件由 helper 自动接管，不需要覆写 `nativeEvent()` 或 `event()`。
 
 ### 完整最小示例
 
-不依赖 `.ui` 文件，一个窗口、一个标题栏即可运行：
+不需要 `.ui` 文件，一个窗口、一个标题栏即可运行：
 
 ```cpp
-#include "FramelessHelper.h"
+#include <winframeless.h>
 
 #include <QApplication>
 #include <QLabel>
@@ -84,10 +127,9 @@ m_helper.attach(ui->titleBar, ui->btnMaximize);
 class HelloWindow : public QWidget
 {
 public:
-    HelloWindow() : m_helper(this)
+    HelloWindow()
     {
-        // QWidget 默认是子部件，Qt::Window 使它成为独立窗口
-        setWindowFlags(windowFlags() | Qt::Window | Qt::FramelessWindowHint);
+        auto *helper = winframeless::FramelessWindow::install(this);
 
         // 最简单的标题栏：整块 QLabel 自动成为拖动区
         auto *titleBar = new QLabel("Hello Frameless", this);
@@ -99,11 +141,8 @@ public:
         layout->addWidget(titleBar);
         layout->addStretch();
 
-        m_helper.attach(titleBar);
+        helper->attach(titleBar);
     }
-
-private:
-    FramelessHelper m_helper;
 };
 
 int main(int argc, char *argv[])
@@ -118,6 +157,20 @@ int main(int argc, char *argv[])
 
 标题栏换成含按钮的 `QWidget` 时，按钮同样无需额外处理，保持可点击。
 
+## API 一览
+
+| 接口 | 作用 |
+|------|------|
+| `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等 |
+| `attach(titleBar, maxButton)` | 一次绑定标题栏与最大化按钮；`maxButton` 传 `nullptr` 会清空已设置的按钮 |
+| `setResizable(bool)` | 是否允许缩放；关闭后同时失去最大化语义 |
+| `setAeroEnabled(bool)` | 系统阴影与最大化语义的总开关 |
+| `setResizeBorderWidth(int)` | 边缘命中区宽度，逻辑像素，默认 4 |
+| `toggleMaximized()` | 走系统语义切换最大化/还原 |
+| `isSupported()` | 当前平台是否启用增强 |
+| `maximizeButtonHoverChanged(bool)` | 最大化按钮悬停变化（该区域归系统，需自绘） |
+| `WINFRAMELESS_VERSION` | 编译期版本号，与 `WINFRAMELESS_VERSION_CHECK(major, minor, patch)` 比较 |
+
 ## 常见问题
 
 **最大化按钮没有悬停高亮？** 该区域由系统接管；监听 `maximizeButtonHoverChanged` 信号即可自绘悬停效果。
@@ -126,14 +179,16 @@ int main(int argc, char *argv[])
 
 **没有阴影或无法最大化？** 可能关闭了 Aero 阴影，或系统未开启 DWM 合成。
 
-**能用于 QML 吗？** 目前仅支持 QWidget，不支持 QQuickWindow。
+**标题栏拖不动？** 依次确认：`attach()` 在 `setupUi()` 之后调用；标题栏是宿主窗口内的控件；标题栏上放的不是按钮等交互控件（需要时用 `addDragWidget()` 显式加入）。
 
-**其他平台可以用吗？** 可以编译，但只有 Windows 会启用无边框增强；可用 `FramelessHelper::isSupported()` 判断。
+**能用于 QML 吗？** 目前仅支持 QWidget，不支持 `QQuickWindow`。
+
+**其他平台可以用吗？** 可以编译，但只有 Windows 会启用无边框增强。
 
 **Qt 5 跨屏 DPI 不生效？** 需要在可执行文件中嵌入 `PerMonitorV2` 清单。
 
 ## 更多
 
-- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原；CI 同时编译演示程序
+- [自动化测试](tests/)：Windows 上以 Qt 5.15 与 Qt 6.9 分别构建运行，覆盖命中码、悬停信号、最大化/还原、`install()` 生命周期；CI 同时构建 demo 与 qmake 工程
 - [手工回归清单](docs/regression-checklist.md)
 - 许可证：[MIT](LICENSE)

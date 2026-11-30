@@ -3,7 +3,7 @@
 
 #include <QDialog>
 
-#include "FramelessBase/FramelessHelper.h"
+#include <winframeless.h>
 
 namespace Ui {
 class Dialog;
@@ -24,7 +24,7 @@ public:
 
 private:
     Ui::Dialog *ui;
-    FramelessHelper m_helper;
+    winframeless::FramelessWindow m_helper;
 };
 
 #endif // DIALOG_H

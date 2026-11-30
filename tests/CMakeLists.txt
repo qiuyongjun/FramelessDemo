@@ -1,8 +1,5 @@
-cmake_minimum_required(VERSION 3.16)
+# 由根 CMakeLists 通过 add_subdirectory(tests) 引入。
+add_executable(WinFramelessTests main.cpp)
+target_link_libraries(WinFramelessTests PRIVATE WinFrameless::WinFrameless)
 
-project(FramelessHelperTests LANGUAGES CXX)
-
-add_subdirectory(../FramelessBase ${CMAKE_CURRENT_BINARY_DIR}/FramelessBase)
-
-add_executable(FramelessHelperTests main.cpp)
-target_link_libraries(FramelessHelperTests PRIVATE FramelessHelper::FramelessHelper)
+add_test(NAME winframeless-tests COMMAND WinFramelessTests)

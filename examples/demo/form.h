@@ -3,7 +3,7 @@
 
 #include <QWidget>
 
-#include "FramelessBase/FramelessHelper.h"
+#include <winframeless.h>
 
 namespace Ui {
 class Form;
@@ -19,7 +19,7 @@ public:
 
 private:
     Ui::Form *ui;
-    FramelessHelper m_helper;
+    winframeless::FramelessWindow m_helper;
 };
 
 #endif // FORM_H

@@ -11,7 +11,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>FramelessDemo 演示面板</string>
+   <string>WinFrameless 演示面板</string>
   </property>
   <property name="styleSheet">
    <string notr="true">/* 最大化时系统会把窗口推出工作区约 8px，helper 同步内缩客户区，
@@ -86,7 +86,7 @@ QMainWindow { background-color: #3a3a3a; }</string>
           <string notr="true">color: #ffffff; background: transparent;</string>
          </property>
          <property name="text">
-          <string>FramelessDemo 演示面板</string>
+          <string>WinFrameless 演示面板</string>
          </property>
         </widget>
        </item>

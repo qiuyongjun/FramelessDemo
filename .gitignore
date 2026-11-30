@@ -57,3 +57,7 @@ compile_commands.json
 
 # 本地工具与审查输出（不随仓库分发）
 /.workbuddy/
+
+# CMake 构建目录
+/build/
+/install/

@@ -1,14 +1,15 @@
-# FramelessHelper 的 qmake 集成入口。
+# WinFrameless 的 qmake 集成入口。
 # 用法：在宿主 .pro 中加入
-#   include(path/to/FramelessBase/frameless.pri)
+#   include(path/to/src/winframeless.pri)
 # 即可自动加入源码、头文件搜索路径与 Windows 系统库依赖。
 
 QT += core gui widgets
+CONFIG += c++11
 
 INCLUDEPATH += $$PWD
 
-HEADERS += $$PWD/FramelessHelper.h
-SOURCES += $$PWD/FramelessHelper.cpp
+HEADERS += $$PWD/winframeless.h
+SOURCES += $$PWD/winframeless.cpp
 
 win32: LIBS += -ldwmapi -luser32
 

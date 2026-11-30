@@ -39,7 +39,7 @@ int main(int argc, char *argv[])
 #endif
     QApplication a(argc, argv);
 
-    // 演示面板：交互式展示 FramelessHelper 各项能力。
+    // 演示面板：交互式展示 WinFrameless 各项能力。
     MainWindow w;
 
     // 第二个窗口：演示“关闭 Aero 阴影 + 禁止缩放”的静态组合，
@@ -48,7 +48,7 @@ int main(int argc, char *argv[])
     d.setAeroEnabled(false);
     d.setResizable(false);
 
-    // 第三个窗口：演示 QWidget 基类同样可通过 FramelessHelper 组合接入。
+    // 第三个窗口：演示 QWidget 基类同样可通过 WinFrameless 组合接入。
     Form f;
 
     arrangeDemoWindows(w, d, f);

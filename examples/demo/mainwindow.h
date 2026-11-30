@@ -3,7 +3,7 @@
 
 #include <QMainWindow>
 
-#include "FramelessBase/FramelessHelper.h"
+#include <winframeless.h>
 
 namespace Ui {
 class MainWindow;
@@ -40,7 +40,7 @@ private:
     void updateMaximizeButtonState();
 
     Ui::MainWindow *ui;
-    FramelessHelper m_helper;
+    winframeless::FramelessWindow m_helper;
 };
 
 #endif // MAINWINDOW_H

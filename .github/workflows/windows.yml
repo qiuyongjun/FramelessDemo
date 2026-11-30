@@ -33,20 +33,20 @@ jobs:
           arch: ${{ matrix.arch }}
           cache: true
 
-      - name: Configure tests
-        run: cmake -S tests -B build-tests
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
-      - name: Build tests
-        run: cmake --build build-tests --config Release
+      - name: Build library, tests and demo
+        run: cmake --build build --config Release
 
       - name: Run tests
-        run: .\build-tests\Release\FramelessHelperTests.exe
+        run: ctest --test-dir build -C Release --output-on-failure
 
-      # 演示程序走 qmake：缺了这一步，四个 .ui 与 MainWindow/Dialog/Form 的代码
-      # 在 CI 里从未被编译过，UI 与工程文件的回归只能靠人工发现。
+      # 演示程序另走 qmake：.pri 与 CMakeLists 是两份独立配置，只测 CMake
+      # 会让 qmake 用户拿到坏掉的集成入口。
       - name: Build demo (qmake)
         run: |
           mkdir build-demo
           cd build-demo
-          qmake ..\FramelessDemo.pro
+          qmake ..\examples\demo\demo.pro
           nmake

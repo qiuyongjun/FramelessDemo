@@ -6,7 +6,7 @@
 
 QT       += core gui widgets
 
-TARGET = FramelessDemo
+TARGET = WinFramelessDemo
 TEMPLATE = app
 
 # The following define makes your compiler emit warnings if you use
@@ -24,9 +24,9 @@ DEFINES += QT_DEPRECATED_WARNINGS
 greaterThan(QT_MAJOR_VERSION, 5): CONFIG += c++17
 else: CONFIG += c++11
 
-# FramelessHelper 的源码、包含路径、系统库与 UTF-8 编译选项统一由 frameless.pri
+# WinFrameless 的源码、包含路径、系统库与 UTF-8 编译选项统一由 winframeless.pri
 # 维护，避免与 CMakeLists 各写一份导致漂移。
-include(FramelessBase/frameless.pri)
+include(../../src/winframeless.pri)
 
 SOURCES += \
         main.cpp \
