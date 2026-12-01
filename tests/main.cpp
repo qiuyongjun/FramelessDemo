@@ -3,13 +3,17 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QColor>
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QHBoxLayout>
+#include <QIcon>
+#include <QImage>
 #include <QLabel>
 #include <QMargins>
 #include <QPointer>
+#include <QPixmap>
 #include <QPushButton>
 #include <QThread>
 #include <QVBoxLayout>
@@ -160,6 +164,11 @@ int main(int argc, char *argv[])
     check("maximize button", hitTest(&window, maxPos), HTMAXBUTTON);
     check("client area", hitTest(&window, QPoint(230, 210)), HTCLIENT);
     check("left resize edge", hitTest(&window, QPoint(2, 210)), HTLEFT);
+
+    // 隐藏的标题栏不得再参与 HTCAPTION 命中，否则会吞掉该区域内容控件的点击。
+    titleBar->hide();
+    check("hidden title bar not caption", hitTest(&window, QPoint(140, 16)), HTCLIENT);
+    titleBar->show();
 
     SendMessage(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&window, maxPos));
     check("hover enter signal", hoverEvents, 1);
@@ -330,6 +339,36 @@ int main(int argc, char *argv[])
     barWindow.resize(420, 240);
     barWindow.show();
     spinUntil([&barWindow]() { return barWindow.internalWinId() != 0; });
+
+    // 自动图标：宿主 windowIcon 变化应同步到 TitleBar。
+    QPixmap hostIcon(16, 16);
+    hostIcon.fill(Qt::red);
+    barWindow.setWindowIcon(QIcon(hostIcon));
+    spinUntil([&bar]() {
+        return bar->icon().pixmap(16, 16).toImage().pixelColor(8, 8) == QColor(Qt::red);
+    });
+    check("titlebar follows host icon",
+          bar->icon().pixmap(16, 16).toImage().pixelColor(8, 8) == QColor(Qt::red) ? 1 : 0, 1);
+
+    // 显式图标优先：宿主后续换图标不得覆盖。
+    QPixmap explicitIcon(16, 16);
+    explicitIcon.fill(Qt::blue);
+    bar->setIcon(QIcon(explicitIcon));
+    QPixmap otherHostIcon(16, 16);
+    otherHostIcon.fill(Qt::green);
+    barWindow.setWindowIcon(QIcon(otherHostIcon));
+    // 负向断言：给可能被错误同步的图标一个处理窗口。
+    processEventsFor(50);
+    check("explicit icon kept",
+          bar->icon().pixmap(16, 16).toImage().pixelColor(8, 8) == QColor(Qt::blue) ? 1 : 0, 1);
+
+    // 空图标恢复自动跟随。
+    bar->setIcon(QIcon());
+    spinUntil([&bar]() {
+        return bar->icon().pixmap(16, 16).toImage().pixelColor(8, 8) == QColor(Qt::green);
+    });
+    check("empty icon restores auto",
+          bar->icon().pixmap(16, 16).toImage().pixelColor(8, 8) == QColor(Qt::green) ? 1 : 0, 1);
 
     const HWND barHwnd = reinterpret_cast<HWND>(barWindow.winId());
     QWidget *barMax = bar->maximizeButton();

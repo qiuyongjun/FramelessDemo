@@ -116,6 +116,10 @@ FramelessWindow::FramelessWindow(QWidget *owner) :
 
 FramelessWindow::~FramelessWindow()
 {
+    // 按钮控件可能比 helper 活得久：先撤销按压/捕获与悬停态，避免残留按下或高亮。
+    cancelMaximizeButtonPress();
+    updateMaximizeButtonHover(false);
+
 #ifdef Q_OS_WIN
     uninstallNativeHook();
 #endif
@@ -623,8 +627,10 @@ bool FramelessWindow::isMaximizeButtonPoint(const QPoint &globalPos) const
 
 void FramelessWindow::updateMaximizeButtonHover(bool inside)
 {
+    // 按钮可能已被销毁（QPointer 为空）：此时仍需把状态复位，否则会永久停在
+    // 悬停态，且之后换新按钮时首个进入信号会被状态比较吞掉。
     if (!m_maximizeButton)
-        return;
+        inside = false;
 
     // 只记录指针是否在按钮内：它是"按下后松手算不算点击"的判据。
     // 该区域返回 HTMAXBUTTON 后鼠标消息归系统所有，Qt 侧收不到 Enter/Leave，
@@ -699,10 +705,16 @@ void FramelessWindow::releaseMaximizeButton()
 
     // 延后一拍执行：在原生消息处理过程中切换窗口状态会与 Qt 的几何/状态同步
     // 竞争，等本次消息处理结束后再触发，行为更稳定。
-    if (qobject_cast<QAbstractButton *>(target))
+    if (qobject_cast<QAbstractButton *>(target)) {
         QMetaObject::invokeMethod(target, "click", Qt::QueuedConnection);
-    else
-        QTimer::singleShot(0, target, [this]() { toggleMaximized(); });
+    } else {
+        // 定时器以按钮为上下文，helper 可能先于按钮销毁：捕获 QPointer 防止悬垂访问。
+        QPointer<FramelessWindow> self(this);
+        QTimer::singleShot(0, target, [self]() {
+            if (self)
+                self->toggleMaximized();
+        });
+    }
 }
 
 void FramelessWindow::toggleMaximized()
@@ -833,7 +845,8 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         }
 
         QWidget *titleBar = m_titleBar.data();
-        if (!titleBar)
+        // 隐藏的标题栏不参与命中：其 geometry 仍在原位，不能吞掉内容区的点击。
+        if (!titleBar || !titleBar->isVisible())
             return false;
 
         const QPoint titleBarPos = titleBar->mapFromGlobal(globalPos);

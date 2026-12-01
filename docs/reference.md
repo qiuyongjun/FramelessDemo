@@ -122,7 +122,7 @@ bar->setMinimizeButtonVisible(false);
 bar->setMaximizeButtonVisible(false);
 ```
 
-窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键自动置灰。图标默认取宿主窗口的 `windowIcon()`，颜色全部取自 `QPalette`，深色标题栏只需设置调色板。
+窗口不可最大化（`setResizable(false)` 或关闭 Aero）时，最大化键自动置灰。图标默认取宿主窗口的 `windowIcon()` 并随其变化同步；显式 `setIcon()` 后不再跟随，传入空图标可恢复自动模式。颜色全部取自 `QPalette`，深色标题栏只需设置调色板。
 
 自定义标题栏：最大化按钮位于系统接管的非客户区，点击由库转发为按钮的 `click()`，所以 `QAbstractButton` 必须由接入方连接：
 
@@ -140,7 +140,7 @@ connect(ui->btnClose, &QAbstractButton::clicked, this, &QWidget::close);
 
 | 接口 | 作用 |
 |------|------|
-| `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等；窗口已显示时返回 `nullptr`；标记为 `Q_REQUIRED_RESULT` |
+| `install(window)` | 设好窗口标志并返回由窗口持有的实例，重复调用幂等；窗口已显示时仅在已正确接入时复用实例，否则返回 `nullptr`；标记为 `Q_REQUIRED_RESULT` |
 | `TitleBar` | 现成标题栏：图标、标题、三键、悬停与最大化字形，接 `attach()` 即用 |
 | `TitleBar` 按钮 | `setMinimizeButtonVisible` / `setMaximizeButtonVisible` / `setCloseButtonVisible` / `setMaximizeEnabled` |
 | `attach(titleBar)` | 注册调用方提供的标题栏；`TitleBar` 自动接线，普通标题栏保留已设按钮 |

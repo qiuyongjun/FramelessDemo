@@ -113,7 +113,7 @@ int main(int argc, char *argv[])
 ## 注意事项
 
 - 仅支持 **Windows + QWidget**；QML / `QQuickWindow` 不支持
-- `install()` 必须在 `show()` 前调用；窗口已显示时返回 `nullptr`
+- `install()` 必须在 `show()` 前调用；窗口已显示时仅在已正确接入时复用实例，否则返回 `nullptr`
 - 非 Windows 平台先用 `isSupported()` 判断，否则会得到无边框但无法拖动的窗口
 - 标题栏只有空白区和 `QLabel` 自动可拖；按钮、输入框等交互控件保持可点击
 

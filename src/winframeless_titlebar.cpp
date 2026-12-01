@@ -153,7 +153,8 @@ TitleBar::TitleBar(QWidget *parent) :
     m_minButton(new TitleBarButton(TitleBarButton::Minimize, this)),
     m_maxButton(new TitleBarButton(TitleBarButton::Maximize, this)),
     m_closeButton(new TitleBarButton(TitleBarButton::Close, this)),
-    m_maximizeHovered(false)
+    m_maximizeHovered(false),
+    m_iconExplicit(false)
 {
     setFixedHeight(32);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -205,7 +206,16 @@ QString TitleBar::title() const
 
 void TitleBar::setIcon(const QIcon &icon)
 {
+    // 空图标视为恢复自动跟随，避免"显式清空"变成无法回退的永久状态。
+    m_iconExplicit = !icon.isNull();
     m_icon = icon;
+    applyIcon(icon);
+    if (!m_iconExplicit)
+        updateIconFromWindow();
+}
+
+void TitleBar::applyIcon(const QIcon &icon)
+{
     m_iconLabel->setVisible(!icon.isNull());
     if (icon.isNull())
         m_iconLabel->clear();
@@ -274,13 +284,12 @@ bool TitleBar::isMaximizeButtonHovered() const
 
 void TitleBar::updateIconFromWindow()
 {
-    if (!m_icon.isNull())
+    if (m_iconExplicit)
         return;
 
-    if (QWidget *host = window()) {
-        if (!host->windowIcon().isNull())
-            setIcon(host->windowIcon());
-    }
+    // 自动模式：始终以宿主当前图标为准，宿主后续更换图标也能跟上。
+    m_icon = window() ? window()->windowIcon() : QIcon();
+    applyIcon(m_icon);
 }
 
 void TitleBar::updateMaximizeGlyph()
@@ -315,17 +324,29 @@ void TitleBar::updateHostFilter()
     if (m_filterHost.data() == host)
         return;
 
-    if (QWidget *previous = m_filterHost.data())
+    if (QWidget *previous = m_filterHost.data()) {
         previous->removeEventFilter(this);
+        disconnect(previous, &QWidget::windowIconChanged, this,
+                   &TitleBar::updateIconFromWindow);
+    }
     m_filterHost = host;
-    if (host)
+    if (host) {
         host->installEventFilter(this);
+        // setWindowIcon() 会无条件发出该信号；QEvent::WindowIconChange 在 Windows 上
+        // 不会派发到顶层控件，不能作为通知来源。
+        connect(host, &QWidget::windowIconChanged, this,
+                &TitleBar::updateIconFromWindow);
+    }
 }
 
 bool TitleBar::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == window() && event->type() == QEvent::WindowStateChange)
-        updateMaximizeGlyph();
+    if (watched == window()) {
+        if (event->type() == QEvent::WindowStateChange)
+            updateMaximizeGlyph();
+        else if (event->type() == QEvent::ApplicationWindowIconChange)
+            updateIconFromWindow();   // 应用默认图标变化时 windowIcon() 也会变
+    }
     return QWidget::eventFilter(watched, event);
 }
 

@@ -15,6 +15,11 @@
 - `install()` 在可见窗口已有实例但缺少无边框标志时改为 fail-closed 返回 `nullptr`，
   与"窗口已显示不改标志"的契约一致
 - 明确 helper 的 QObject 持有语义与栈对象生命周期限制
+- 最大化按钮延时切换改用 `QPointer` 守卫，helper 先于按钮销毁时不再悬空访问
+- 最大化按钮在按钮销毁或 helper 析构时复位按压、捕获与悬停状态
+- 隐藏的标题栏不再参与 `HTCAPTION` 命中，避免吞掉内容区点击
+- `TitleBar` 自动图标改由宿主 `windowIconChanged` 驱动，传入空图标恢复自动模式
+- 同步 `install()` 在可见窗口上的契约描述（头文件、README、参考文档）
 
 ### 变更
 

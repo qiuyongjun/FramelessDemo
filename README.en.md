@@ -125,7 +125,7 @@ Other platforms compile, but the enhancements are Windows-only; check `winframel
 ## Notes
 
 - **Windows + QWidget only**; QML / `QQuickWindow` is not supported
-- `install()` must run before `show()`; a visible window returns `nullptr`
+- `install()` must run before `show()`; a visible window reuses the existing instance only if it is already correctly installed, otherwise returns `nullptr`
 - On non-Windows, check `isSupported()` first; otherwise the window becomes frameless but cannot be dragged
 - Only blank title-bar space and `QLabel`s drag; buttons and inputs stay clickable
 

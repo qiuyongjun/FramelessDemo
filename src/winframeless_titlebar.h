@@ -34,7 +34,7 @@ public:
     void setTitle(const QString &title);
     QString title() const;
 
-    // 不设置时自动取宿主窗口的 windowIcon()。
+    // 不显式设置时自动跟随宿主窗口的 windowIcon()；传入空图标恢复自动模式。
     void setIcon(const QIcon &icon);
     QIcon icon() const;
 
@@ -72,6 +72,8 @@ protected:
 private:
     void updateMaximizeGlyph();
     void updateIconFromWindow();
+    // 只负责把图标画到标签上，不改变“自动/显式”来源语义。
+    void applyIcon(const QIcon &icon);
     // 把窗口状态过滤器迁移到当前宿主窗口：本控件被重新设置父窗口后仍能同步字形。
     void updateHostFilter();
 
@@ -83,6 +85,8 @@ private:
     QString m_title;
     QIcon m_icon;
     bool m_maximizeHovered;
+    // 是否使用显式图标：传空图标后恢复跟随宿主 windowIcon。
+    bool m_iconExplicit;
     QPointer<QWidget> m_filterHost;
 };
 
