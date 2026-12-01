@@ -2,6 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 修复
+
+- 最大化按钮悬停高亮可能残留：非客户区未调用 `TrackMouseEvent`，系统不会投递
+  `WM_NCMOUSELEAVE`，指针直接移出窗口后无法清除悬停态
+- `Windows.h`、`dwmapi.h`、`windowsx.h` 移出 `namespace winframeless`，避免 Win32
+  声明被包进命名空间后与同编译单元的其它头文件冲突
+- `.pri` 按 Qt 主版本选择 C++ 标准，避免 Qt 6 宿主工程被降级到 C++11
+- `TitleBar` 被重新设置父窗口后，最大化字形与宿主状态同步失效
+- `install()` 在可见窗口已有实例但缺少无边框标志时改为 fail-closed 返回 `nullptr`，
+  与"窗口已显示不改标志"的契约一致
+- 明确 helper 的 QObject 持有语义与栈对象生命周期限制
+
+### 变更
+
+- `FramelessWindow` 构造时即把 owner 设为 QObject 父对象，`install()` 与成员写法
+  共用同一套持有语义；`install()` 可识别成员写法的实例，不再重复挂接
+- `nativeEvent()` / `handleEvent()` / `handleWindowStateChange()` 标注为内部入口，
+  库已自动接管，手动调用会重复处理
+- 库自身开启 `/W4` 或 `-Wall -Wextra`；CI 增加 Qt 6 Debug 构建轮次
+- 测试改用事件驱动等待，补充非客户区悬停清除、成员写法复用与生命周期断言
+
 ## [1.4.0] - 2026-11-30
 
 ### 新增

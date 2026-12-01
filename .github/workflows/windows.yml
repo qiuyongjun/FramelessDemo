@@ -6,7 +6,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Qt ${{ matrix.qt }} (shared=${{ matrix.shared }})
+    name: Qt ${{ matrix.qt }} (${{ matrix.build_type }}, shared=${{ matrix.shared }})
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -15,18 +15,26 @@ jobs:
       # 只测新版会让 README 里的兼容性声明失去依据，故两版都构建。
       # 共享库只在 Qt 6 上验证一轮：导入/导出声明与 Qt 版本无关，但运行期
       # 找不到 DLL（0xc0000135）这类问题必须有回归。
+      # Debug 轮次让 Q_ASSERT 与调试构造的差异暴露出来，Release 单轮覆盖不到。
       # 注意 shared 必须带引号：YAML 会把裸 ON/OFF 解析成布尔值。
       matrix:
         include:
           - qt: '6.9.3'
             arch: win64_msvc2022_64
             shared: 'OFF'
+            build_type: 'Release'
           - qt: '6.9.3'
             arch: win64_msvc2022_64
             shared: 'ON'
+            build_type: 'Release'
+          - qt: '6.9.3'
+            arch: win64_msvc2022_64
+            shared: 'OFF'
+            build_type: 'Debug'
           - qt: '5.15.2'
             arch: win64_msvc2019_64
             shared: 'OFF'
+            build_type: 'Release'
     steps:
       - uses: actions/checkout@v4
 
@@ -45,7 +53,7 @@ jobs:
       # 直接使用仓库里的 msvc 预设：本地用户与 CI 走同一条配置路径，
       # 预设漂移（变量名、生成器、构建目录）会在 CI 立刻暴露，而不是等用户踩到。
       - name: Configure
-        run: cmake --preset msvc -DBUILD_SHARED_LIBS=${{ matrix.shared }}
+        run: cmake --preset msvc -DBUILD_SHARED_LIBS=${{ matrix.shared }} -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
 
       - name: Build library, tests and demo
         shell: pwsh

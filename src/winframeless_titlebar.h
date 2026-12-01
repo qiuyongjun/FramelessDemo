@@ -4,6 +4,7 @@
 #include "winframeless_export.h"
 
 #include <QIcon>
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -65,11 +66,14 @@ signals:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void updateMaximizeGlyph();
     void updateIconFromWindow();
+    // 把窗口状态过滤器迁移到当前宿主窗口：本控件被重新设置父窗口后仍能同步字形。
+    void updateHostFilter();
 
     QLabel *m_iconLabel;
     TitleBarLabel *m_titleLabel;
@@ -79,7 +83,7 @@ private:
     QString m_title;
     QIcon m_icon;
     bool m_maximizeHovered;
-    bool m_filterInstalled;
+    QPointer<QWidget> m_filterHost;
 };
 
 } // namespace winframeless

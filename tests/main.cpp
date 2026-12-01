@@ -4,9 +4,12 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDialog>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMargins>
+#include <QPointer>
 #include <QPushButton>
 #include <QThread>
 #include <QVBoxLayout>
@@ -30,6 +33,33 @@ void check(const char *name, long actual, long expected)
                 ok ? "PASS" : "FAIL", name, actual, expected);
     if (!ok)
         ++g_failures;
+}
+
+// 轮询等待状态变化，替代固定 sleep：CI 慢机上固定等待是偶发失败的主要来源。
+template <typename Predicate>
+bool spinUntil(Predicate predicate, int timeoutMs = 3000)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < timeoutMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        if (predicate())
+            return true;
+        QThread::msleep(10);
+    }
+    QCoreApplication::processEvents();
+    return predicate();
+}
+
+// 只用于"不应发生"的负向断言：给排队的事件一个处理窗口，不依赖具体耗时。
+void processEventsFor(int ms)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < ms) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        QThread::msleep(5);
+    }
 }
 
 #ifdef Q_OS_WIN
@@ -107,8 +137,7 @@ int main(int argc, char *argv[])
     });
 
     window.show();
-    app.processEvents();
-    QThread::msleep(300);
+    spinUntil([&window]() { return window.internalWinId() != 0; });
 
     const HWND hwnd = reinterpret_cast<HWND>(window.winId());
     RECT clientRect = {0, 0, 0, 0};
@@ -136,31 +165,36 @@ int main(int argc, char *argv[])
     check("hover enter signal", hoverEvents, 1);
     check("hover enter state", hovered ? 1 : 0, 1);
 
+    // 指针直接移出窗口时系统只投递 WM_NCMOUSELEAVE（需 TrackMouseEvent 登记），
+    // 高亮必须随之清除，不能残留到下一次进入。
+    SendMessage(hwnd, WM_NCMOUSELEAVE, 0, 0);
+    check("nc leave clears hover", hovered ? 1 : 0, 0);
+    check("nc leave emits signal", hoverEvents, 2);
+
+    SendMessage(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&window, maxPos));
+    check("hover re-enter signal", hoverEvents, 3);
+
     SendMessage(hwnd, WM_MOUSEMOVE, 0, 0);
-    check("hover leave signal", hoverEvents, 2);
+    check("hover leave signal", hoverEvents, 4);
     check("hover leave state", hovered ? 1 : 0, 0);
 
     // 点击最大化按钮（helper 把 NC 消息转成按钮点击）
     SendMessage(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, screenLParam(&window, maxPos));
     SendMessage(hwnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, screenLParam(&window, maxPos));
     SendMessage(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, screenLParam(&window, maxPos));
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) != FALSE; });
     check("maximize by click", IsZoomed(hwnd) ? 1 : 0, 1);
 
     SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) == FALSE; });
     check("restore after click", IsZoomed(hwnd) ? 1 : 0, 0);
 
     SendMessage(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) != FALSE; });
     check("maximize", IsZoomed(hwnd) ? 1 : 0, 1);
 
     SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) == FALSE; });
     check("restore", IsZoomed(hwnd) ? 1 : 0, 0);
 
     // 双击最大化按钮：第二次按下被 WM_NCLBUTTONDBLCLK 取代，随后的抬起不能
@@ -170,13 +204,11 @@ int main(int argc, char *argv[])
     SendMessage(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, screenLParam(&window, maxPos));
     SendMessage(hwnd, WM_NCLBUTTONDBLCLK, HTMAXBUTTON, screenLParam(&window, maxPos));
     SendMessage(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, screenLParam(&window, maxPos));
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) != FALSE; });
     check("double click toggles once", IsZoomed(hwnd) ? 1 : 0, 1);
 
     SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) == FALSE; });
     check("restore after double click", IsZoomed(hwnd) ? 1 : 0, 0);
 
     // 按下最大化按钮后移到按钮外再松手：不得触发最大化，按钮不能停在按下态。
@@ -191,36 +223,35 @@ int main(int argc, char *argv[])
     check("drag off clears hover", hovered ? 1 : 0, 0);
 
     SendMessage(hwnd, WM_LBUTTONUP, 0, clientLParam(&window, awayPos));
-    QThread::msleep(300);
-    app.processEvents();
+    // 负向断言：给可能被错误排队的 click 一个处理窗口。
+    processEventsFor(100);
     check("release off no maximize", IsZoomed(hwnd) ? 1 : 0, 0);
     check("release off clears down", maxButton->isDown() ? 1 : 0, 0);
     check("release off drops capture", GetCapture() == nullptr ? 1 : 0, 1);
 
     // 最大化状态下关闭可缩放：必须先还原，否则最大化按钮成为死键。
     SendMessage(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) != FALSE; });
     check("maximize before resize off", IsZoomed(hwnd) ? 1 : 0, 1);
+    spinUntil([&window]() { return window.contentsMargins() != QMargins(); });
     check("maximize applies margins", window.contentsMargins() != QMargins() ? 1 : 0, 1);
 
     helper.setResizable(false);
-    QThread::msleep(300);
-    app.processEvents();
+    spinUntil([&]() {
+        return IsZoomed(hwnd) == FALSE && window.contentsMargins() == QMargins();
+    });
     check("restore on resize off", IsZoomed(hwnd) ? 1 : 0, 0);
     check("margins restored", window.contentsMargins() == QMargins() ? 1 : 0, 1);
 
     // 绕过 helper 直接改边距：最大化/还原不得用旧基线把它覆盖掉。
     window.setContentsMargins(6, 6, 6, 6);
     SendMessage(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&hwnd]() { return IsZoomed(hwnd) != FALSE; });
     check("external margins survive maximize",
           window.contentsMargins() != QMargins() ? 1 : 0, 1);
 
     SendMessage(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&window]() { return window.contentsMargins() == QMargins(6, 6, 6, 6); });
     check("external margins adopted",
           window.contentsMargins() == QMargins(6, 6, 6, 6) ? 1 : 0, 1);
 
@@ -241,22 +272,43 @@ int main(int argc, char *argv[])
 
     installedWindow->resize(200, 160);
     installedWindow->show();
-    app.processEvents();
+    spinUntil([&installedWindow]() { return installedWindow->internalWinId() != 0; });
     check("installed window is native",
           installedWindow->internalWinId() != 0 ? 1 : 0, 1);
+
+    // helper 由 owner 持有：删除窗口后必须同步销毁，不能留下悬空的窗口过程。
+    QPointer<winframeless::FramelessWindow> installedGuard(installed);
     delete installedWindow;
     app.processEvents();
-    check("install lifetime survives", 1, 1);
+    check("install lifetime drops helper", installedGuard.isNull() ? 1 : 0, 1);
 
     // 已显示窗口：install() 必须 fail-closed，不改标志、不返回实例。
     QWidget visibleWindow;
     visibleWindow.setWindowFlags(visibleWindow.windowFlags() | Qt::Window);
     visibleWindow.show();
-    app.processEvents();
+    spinUntil([&visibleWindow]() { return visibleWindow.internalWinId() != 0; });
     check("install rejects visible window",
           winframeless::FramelessWindow::install(&visibleWindow) == nullptr ? 1 : 0, 1);
     check("install keeps visible flags",
           (visibleWindow.windowFlags() & Qt::FramelessWindowHint) ? 0 : 1, 1);
+
+    // 可见窗口已有成员写法实例但缺少无边框标志：不能安全补标志，必须 fail-closed。
+    QWidget visibleMemberWindow;
+    winframeless::FramelessWindow visibleMemberHelper(&visibleMemberWindow);
+    visibleMemberWindow.show();
+    spinUntil([&visibleMemberWindow]() { return visibleMemberWindow.internalWinId() != 0; });
+    check("install rejects flagless visible helper",
+          winframeless::FramelessWindow::install(&visibleMemberWindow) == nullptr ? 1 : 0, 1);
+    check("flagless visible helper untouched",
+          (visibleMemberWindow.windowFlags() & Qt::FramelessWindowHint) ? 0 : 1, 1);
+
+    // 成员写法的实例也挂在 owner 名下：install() 应复用，而不是再建一个。
+    QWidget memberWindow;
+    winframeless::FramelessWindow memberHelper(&memberWindow);
+    check("install reuses member helper",
+          winframeless::FramelessWindow::install(&memberWindow) == &memberHelper ? 1 : 0, 1);
+    check("install completes member flags",
+          (memberWindow.windowFlags() & Qt::FramelessWindowHint) ? 1 : 0, 1);
 
     // TitleBar：attach 自动接管最大化按钮与悬停，点击走 maximizeRequested。
     QWidget barWindow;
@@ -277,8 +329,7 @@ int main(int argc, char *argv[])
 
     barWindow.resize(420, 240);
     barWindow.show();
-    app.processEvents();
-    QThread::msleep(200);
+    spinUntil([&barWindow]() { return barWindow.internalWinId() != 0; });
 
     const HWND barHwnd = reinterpret_cast<HWND>(barWindow.winId());
     QWidget *barMax = bar->maximizeButton();
@@ -287,13 +338,11 @@ int main(int argc, char *argv[])
     check("titlebar hover wired", bar->isMaximizeButtonHovered() ? 1 : 0, 1);
 
     static_cast<QAbstractButton *>(barMax)->click();
-    QThread::msleep(400);
-    app.processEvents();
+    spinUntil([&barHwnd]() { return IsZoomed(barHwnd) != FALSE; });
     check("titlebar maximize by button", IsZoomed(barHwnd) ? 1 : 0, 1);
 
     SendMessage(barHwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    QThread::msleep(300);
-    app.processEvents();
+    spinUntil([&barHwnd]() { return IsZoomed(barHwnd) == FALSE; });
 
     // 窗口不可最大化时，标题栏的最大化键应同步置灰，而不是留下一个死键。
     barHelper->setResizable(false);
@@ -341,7 +390,7 @@ int main(int argc, char *argv[])
     dialogLayout->addStretch();
     dialog.setFixedSize(360, 200);
     dialog.show();
-    app.processEvents();
+    spinUntil([&dialog]() { return dialog.internalWinId() != 0; });
 
     check("dialog bar max disabled", dialogBar->isMaximizeEnabled() ? 0 : 1, 1);
     // 用 isHidden() 而不是 isVisible()：后者要求整条父链已映射，show() 之后

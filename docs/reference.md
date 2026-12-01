@@ -108,6 +108,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_helper(this)
 
 两种写法二选一：`install()` 由窗口持有 helper，不需要额外成员；成员写法则要求 helper 先于窗口析构，声明为窗口成员即可满足。
 
+构造函数会把 helper 挂为窗口的 QObject 子对象，因此不要把它创建为可能晚于窗口销毁的栈/局部对象，否则窗口析构会 `delete` 这个栈对象。可见窗口若已有实例但缺少无边框标志，`install()` 会按 fail-closed 返回 `nullptr`，不会在已显示的窗口上改标志。
+
 ### 标题栏接线
 
 现成 `TitleBar`：`attach(bar)` 后最大化、最小化、关闭与悬停反馈都已接好，不需要额外代码。
@@ -211,6 +213,7 @@ CI 覆盖范围：MSVC 2022 + Qt 5.15 / 6.9，包含库、示例、ctest 与 qma
 - `WM_NCCALCSIZE` 返回 0，让客户区等于窗口矩形，从而去掉系统边框。
 - `WM_NCHITTEST` 返回 `HTCAPTION` / `HTLEFT` 等命中码，把拖动、缩放和 `HTMAXBUTTON` 交给系统处理。
 - DWM 扩展 1px 边框保留系统阴影；Win11 下关闭系统圆角，避免客户区直通窗口矩形时四角被裁。
+- 非客户区悬停通过 `TrackMouseEvent(TME_NONCLIENT)` 登记 `WM_NCMOUSELEAVE`，指针直接移出窗口时也能清除最大化按钮高亮。
 - 最大化时通过 `AdjustWindowRectExForDpi` 计算边框厚度，并补偿内容边距，避免内容越界被裁。
 
 ## 相关文档

@@ -4,7 +4,10 @@
 # 即可自动加入源码、头文件搜索路径与 Windows 系统库依赖。
 
 QT += core gui widgets
-CONFIG += c++11
+# Qt 6 要求 C++17；Qt 5 保持 C++11 以兼容老工具链。写死 c++11 会覆盖
+# Qt 6 宿主工程的标准设置。
+greaterThan(QT_MAJOR_VERSION, 5): CONFIG += c++17
+else: CONFIG += c++11
 
 INCLUDEPATH += $$PWD
 

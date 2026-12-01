@@ -37,8 +37,9 @@ struct NativeHook;
 // 统一处理 Windows 无边框窗口的样式、命中测试和最大化边距。
 // 构造时自动安装事件过滤器，并在原生窗口创建后挂接窗口过程，接入方无需覆写
 // nativeEvent()/event()；原生样式在窗口首次创建（Show/WinIdChange）时应用。
-// 生命周期约定：owner 必须晚于本对象销毁，推荐作为 owner 的成员，或用
-// install() 让 owner 持有。
+// 生命周期约定：构造时即以 owner 为 QObject 父对象，owner 销毁时会一并清理。
+// 不要把它创建为可能晚于 owner 销毁的栈/局部对象——owner 析构会把子对象 delete 掉；
+// 推荐作为 owner 的成员（天然先于 owner 析构），或用 install() 让 owner 持有。
 class WINFRAMELESS_EXPORT FramelessWindow final : public QObject
 {
     Q_OBJECT
@@ -134,8 +135,9 @@ public:
     QRect contentsRect() const;
     void getContentsMargins(int *left, int *top, int *right, int *bottom) const;
 
+    // 以下三个是内部入口：原生窗口创建后已自动挂接窗口过程，事件过滤器也已自动安装。
+    // 保留为公开仅为兼容旧版手动接线；与自动接管同时调用会重复处理，请勿再使用。
     // 处理平台原生消息；未处理的消息交由 QWidget 派发。
-    // 原生窗口创建后已自动挂接窗口过程，通常无需再手动转发，保留该接口供特殊场景使用。
     bool nativeEvent(const QByteArray &eventType, void *message,
                      NativeEventResult *result);
 
@@ -144,7 +146,6 @@ public:
 
     // 窗口事件入口：WindowStateChange 清理全屏补偿；WinIdChange/Show 时重应用原生样式，
     // 因为 Qt 重建原生窗口后自定义样式位会丢失。
-    // 构造时已安装事件过滤器，通常无需手动调用。
     void handleEvent(QEvent *event);
 
 signals:
@@ -209,6 +210,8 @@ private:
     bool m_marginsCaptured;
     bool m_maximizeHovered;
     bool m_maximizePressed;
+    // 是否已向系统登记非客户区 TrackMouseEvent，用于接收 WM_NCMOUSELEAVE。
+    bool m_ncMouseTracked;
     bool m_windowFlagWarned;
     QMargins m_margins;
     QMargins m_frames;

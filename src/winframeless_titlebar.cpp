@@ -153,8 +153,7 @@ TitleBar::TitleBar(QWidget *parent) :
     m_minButton(new TitleBarButton(TitleBarButton::Minimize, this)),
     m_maxButton(new TitleBarButton(TitleBarButton::Maximize, this)),
     m_closeButton(new TitleBarButton(TitleBarButton::Close, this)),
-    m_maximizeHovered(false),
-    m_filterInstalled(false)
+    m_maximizeHovered(false)
 {
     setFixedHeight(32);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -296,15 +295,31 @@ void TitleBar::showEvent(QShowEvent *event)
     QWidget::showEvent(event);
 
     // 最大化状态由宿主窗口持有，子控件收不到 WindowStateChange，挂一个过滤器同步字形。
-    if (!m_filterInstalled) {
-        if (QWidget *host = window()) {
-            host->installEventFilter(this);
-            m_filterInstalled = true;
-        }
-    }
+    updateHostFilter();
 
     updateIconFromWindow();
     updateMaximizeGlyph();
+}
+
+bool TitleBar::event(QEvent *event)
+{
+    // 被放进另一个宿主窗口后，window() 已指向新窗口，旧过滤器不再对应任何状态。
+    if (event->type() == QEvent::ParentChange)
+        updateHostFilter();
+    return QWidget::event(event);
+}
+
+void TitleBar::updateHostFilter()
+{
+    QWidget *host = window();
+    if (m_filterHost.data() == host)
+        return;
+
+    if (QWidget *previous = m_filterHost.data())
+        previous->removeEventFilter(this);
+    m_filterHost = host;
+    if (host)
+        host->installEventFilter(this);
 }
 
 bool TitleBar::eventFilter(QObject *watched, QEvent *event)

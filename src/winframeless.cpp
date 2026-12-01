@@ -8,12 +8,17 @@
 #include <QTimer>
 #include <QWidget>
 
-namespace winframeless {
-
+// 系统头文件必须位于命名空间之外：否则 Win32 声明会被包进 winframeless，
+// 同一编译单元后续任何需要全局 Windows 声明的头文件都会编译失败。
 #ifdef Q_OS_WIN
 #include <Windows.h>
 #include <dwmapi.h>
 #include <windowsx.h>
+#endif
+
+namespace winframeless {
+
+#ifdef Q_OS_WIN
 
 namespace {
 
@@ -83,8 +88,10 @@ QPoint qtGlobalPosFromClient(HWND hwnd, QWidget *owner, LPARAM lParam)
 } // namespace
 #endif
 
+// 构造时即以 owner 为 QObject 父对象：install() 与成员写法共用同一套持有语义，
+// install() 也能通过 findChild 识别已存在的实例，避免重复挂接窗口过程。
 FramelessWindow::FramelessWindow(QWidget *owner) :
-    QObject(nullptr),
+    QObject(owner),
     m_owner(owner),
     m_borderWidth(4),
     m_resizable(true),
@@ -94,6 +101,7 @@ FramelessWindow::FramelessWindow(QWidget *owner) :
     m_marginsCaptured(false),
     m_maximizeHovered(false),
     m_maximizePressed(false),
+    m_ncMouseTracked(false),
     m_windowFlagWarned(false),
     m_frames()
 {
@@ -131,20 +139,29 @@ FramelessWindow *FramelessWindow::install(QWidget *window)
     if (!window)
         return nullptr;
 
-    // 幂等：已经装过就直接返回，避免同一窗口挂两个事件过滤器与窗口过程。
-    if (FramelessWindow *existing =
-            window->findChild<FramelessWindow *>(QString(), Qt::FindDirectChildrenOnly)) {
-        return existing;
-    }
+    // 已接入（install 或成员写法）时复用同一实例，避免重复挂接窗口过程。
+    FramelessWindow *existing =
+            window->findChild<FramelessWindow *>(QString(), Qt::FindDirectChildrenOnly);
 
     // 可见窗口改标志会销毁并重建原生窗口，钩子与最大化状态都会丢，窗口还会被隐藏。
-    // 这种误用不能"看起来生效"，直接拒绝并返回 nullptr。
+    // 已正确接入的可见窗口直接复用；未接入或缺少无边框标志的一律 fail-closed。
     if (window->isVisible()) {
+        if (existing) {
+            // 可见窗口不能安全补齐标志（会重建原生窗口），实例又未接入成功：
+            // 按 fail-closed 返回 nullptr，避免调用方误以为无边框已生效。
+            if (!window->windowFlags().testFlag(Qt::FramelessWindowHint)) {
+                qWarning("winframeless::FramelessWindow::install: 窗口已有实例但缺少"
+                         "无边框标志，请在 show() 前设置 Qt::FramelessWindowHint。");
+                return nullptr;
+            }
+            return existing;
+        }
         qWarning("winframeless::FramelessWindow::install: 窗口已显示，"
                  "必须在 show() 之前调用；本次调用被忽略。");
         return nullptr;
     }
 
+    // 成员写法可能已手动设置过标志；这里补齐，使两种接入方式混用时行为一致。
     const Qt::WindowFlags flags = window->windowFlags();
     Qt::WindowFlags updated = flags | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint;
     // QWidget 默认是子部件，Qt::Window 才能让它成为独立顶层窗口。
@@ -154,10 +171,11 @@ FramelessWindow *FramelessWindow::install(QWidget *window)
     if (updated != flags)
         window->setWindowFlags(updated);
 
-    FramelessWindow *helper = new FramelessWindow(window);
-    // 由 window 持有：调用方不必再声明成员，也不会漏掉析构顺序。
-    helper->setParent(window);
-    return helper;
+    if (existing)
+        return existing;
+
+    // 构造函数已把实例挂到 window 名下，随窗口一起销毁。
+    return new FramelessWindow(window);
 }
 
 void FramelessWindow::attach(QWidget *titleBar)
@@ -464,7 +482,8 @@ void FramelessWindow::applyNativeStyle()
 
     // 关闭系统圆角，避免客户区直通窗口矩形时四角内容被裁（Win10 上调用失败，忽略）。
     DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
-                          &kDwmcpDoNotRound, sizeof(kDwmcpDoNotRound));
+                          &kDwmcpDoNotRound,
+                          static_cast<DWORD>(sizeof(kDwmcpDoNotRound)));
 
     ensureBaseMargins();
     // 用原生状态而非 Qt 状态判断：SC_RESTORE 之后 Qt 的 WindowStateChange 尚未派发，
@@ -596,7 +615,7 @@ bool FramelessWindow::canMaximize() const
 bool FramelessWindow::isMaximizeButtonPoint(const QPoint &globalPos) const
 {
     QWidget *button = m_maximizeButton.data();
-    if (!button || !button->isVisible())
+    if (!button || !button->isVisible() || !button->isEnabled())
         return false;
 
     return button->rect().contains(button->mapFromGlobal(globalPos));
@@ -831,6 +850,15 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
 
     case WM_NCMOUSEMOVE:
         // 标题栏属于非客户区，鼠标移动不经过 Qt，悬停态需在此合成。
+        // 系统只在显式登记 TrackMouseEvent 后才投递 WM_NCMOUSELEAVE；
+        // 不登记的话指针直接移出窗口时收不到离开消息，高亮会残留。
+        if (!m_ncMouseTracked) {
+            TRACKMOUSEEVENT tracking = {};
+            tracking.cbSize = static_cast<DWORD>(sizeof(tracking));
+            tracking.dwFlags = TME_NONCLIENT | TME_LEAVE;
+            tracking.hwndTrack = msg->hwnd;
+            m_ncMouseTracked = TrackMouseEvent(&tracking) != FALSE;
+        }
         updateMaximizeButtonHover(isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam)));
         return false;
 
@@ -847,6 +875,8 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         return false;
 
     case WM_NCMOUSELEAVE:
+        // 登记随离开消息失效，下次进入非客户区时重新登记。
+        m_ncMouseTracked = false;
         updateMaximizeButtonHover(false);
         return false;
 
@@ -1029,6 +1059,8 @@ void FramelessWindow::installNativeHook()
     // WinIdChange 后旧句柄已经销毁，直接在新句柄上重新挂接。
     m_hookHwnd = hwnd;
     m_oldWndProc = nullptr;
+    // 旧句柄上的 TrackMouseEvent 登记已随窗口销毁失效。
+    m_ncMouseTracked = false;
     SetPropW(hwnd, L"WinFrameless.Instance", this);
 
     const LONG_PTR oldProc = SetWindowLongPtrW(

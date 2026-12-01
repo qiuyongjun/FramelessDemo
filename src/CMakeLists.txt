@@ -77,6 +77,14 @@ elseif(MINGW)
         -finput-charset=UTF-8 -fexec-charset=UTF-8)
 endif()
 
+# 告警只作用于库自身，不污染接入方：Win32 位运算与 DPI 换算是隐式转换问题
+# 的高发区，CI 日志里的编译告警是最便宜的防线。
+if(MSVC)
+    target_compile_options(WinFrameless PRIVATE /W4)
+else()
+    target_compile_options(WinFrameless PRIVATE -Wall -Wextra)
+endif()
+
 # 构建树与安装树使用同一个包含写法：#include <winframeless.h>
 target_include_directories(WinFrameless PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
