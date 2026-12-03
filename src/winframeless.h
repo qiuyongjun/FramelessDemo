@@ -176,12 +176,13 @@ private:
     bool isListedDragWidget(QWidget *widget) const;
 
     // 最大化按钮相关：命中判定与悬停状态。
-    bool isMaximizeButtonPoint(const QPoint &globalPos) const;
+    // 坐标均为宿主窗口客户区的 Qt 逻辑像素（由原生消息坐标换算而来）。
+    bool isMaximizeButtonPoint(const QPoint &windowPos) const;
     void updateMaximizeButtonHover(bool inside);
     // 按下后由本类自己持有鼠标捕获：系统默认处理被吞掉后不会再有捕获，
     // 指针移出窗口再松手就会丢掉 WM_NCLBUTTONUP，按钮将停在按下态。
     void pressMaximizeButton();
-    void finishMaximizeButtonPress(const QPoint &globalPos);
+    void finishMaximizeButtonPress(const QPoint &windowPos);
     void cancelMaximizeButtonPress();
     void releaseMaximizeButton();
 

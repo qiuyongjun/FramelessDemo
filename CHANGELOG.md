@@ -17,6 +17,12 @@
 - 明确 helper 的 QObject 持有语义与栈对象生命周期限制
 - 最大化按钮延时切换改用 `QPointer` 守卫，helper 先于按钮销毁时不再悬空访问
 - 最大化按钮在按钮销毁或 helper 析构时复位按压、捕获与悬停状态
+- `FramelessWindow` 析构时不再发出 `maximizeButtonHoverChanged`：宿主先 `delete ui`
+  再析构成员 helper 时，外部槽不会再访问已释放控件
+- 命中测试坐标改为先 `ScreenToClient` 转为客户区物理像素、再按窗口 DPR 换算，
+  修复窗口位于原点非零且缩放不同的副屏时拖动、边缘缩放与最大化按钮的命中偏移
+- 最大化边距的物理→逻辑换算改用窗口实际 DPR，并在 `WM_DPICHANGED` 后按更新后的
+  DPR 重算一次，修复 `QT_SCALE_FACTOR` 或 Qt 5 未开启高 DPI 缩放时内容被裁切或留白
 - 隐藏的标题栏不再参与 `HTCAPTION` 命中，避免吞掉内容区点击
 - `TitleBar` 自动图标改由宿主 `windowIconChanged` 驱动，传入空图标恢复自动模式
 - 同步 `install()` 在可见窗口上的契约描述（头文件、README、参考文档）

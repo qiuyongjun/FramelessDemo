@@ -64,25 +64,31 @@ UINT dpiOfWindow(HWND hwnd)
     return fn ? fn(hwnd) : 0;
 }
 
-// 命中类消息的 lParam 是物理像素，而 Qt 的几何与 mapFromGlobal 使用设备无关
-// （逻辑）像素，所有命中判断前统一在此换算，避免两套坐标系混用。
-QPoint qtGlobalPos(QWidget *owner, LPARAM lParam)
+// 命中判断统一在宿主窗口的客户区坐标系里进行：Qt 的全局逻辑坐标按屏幕保留
+// 各自的原点（副屏逻辑原点并不等于物理原点除以 DPR），直接缩放全局坐标在
+// 原点非零、缩放不同的屏幕上会出现偏移。因此先用 ScreenToClient 把消息坐标
+// 转为客户区物理像素，再按窗口自身 DPR 换算为逻辑像素。
+QPoint qtLocalPosFromPhysical(QWidget *owner, int x, int y)
 {
     const qreal dpr = owner->devicePixelRatioF();
-    return QPoint(qRound(GET_X_LPARAM(lParam) / dpr),
-                  qRound(GET_Y_LPARAM(lParam) / dpr));
+    return QPoint(qRound(x / dpr), qRound(y / dpr));
 }
 
-// 窗口持有捕获时鼠标消息按客户区投递，lParam 是客户区物理像素。先 ClientToScreen
-// 换算到屏幕，再复用同一套物理→逻辑换算，避免捕获期间出现两套坐标系。
-QPoint qtGlobalPosFromClient(HWND hwnd, QWidget *owner, LPARAM lParam)
+// 非客户区鼠标消息与 WM_NCHITTEST 的 lParam 都是屏幕物理像素。
+QPoint qtLocalPos(HWND hwnd, QWidget *owner, LPARAM lParam)
 {
     POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-    if (!ClientToScreen(hwnd, &pt))
+    if (!hwnd || !ScreenToClient(hwnd, &pt))
         return QPoint();
 
-    const qreal dpr = owner->devicePixelRatioF();
-    return QPoint(qRound(pt.x / dpr), qRound(pt.y / dpr));
+    return qtLocalPosFromPhysical(owner, pt.x, pt.y);
+}
+
+// 窗口持有捕获时鼠标消息按客户区投递，lParam 已是客户区物理像素。
+QPoint qtLocalPosFromClient(QWidget *owner, LPARAM lParam)
+{
+    return qtLocalPosFromPhysical(owner, GET_X_LPARAM(lParam),
+                                  GET_Y_LPARAM(lParam));
 }
 
 } // namespace
@@ -116,6 +122,10 @@ FramelessWindow::FramelessWindow(QWidget *owner) :
 
 FramelessWindow::~FramelessWindow()
 {
+    // 析构期间不得再向外部发信号：宿主通常先 delete ui、再析构成员 helper，
+    // 此时挂在宿主对象上的槽仍处于连接状态，收到悬停变化会访问已释放的控件。
+    // 先断开以本对象为发送方的所有连接，再复位内部状态。
+    disconnect();
     // 按钮控件可能比 helper 活得久：先撤销按压/捕获与悬停态，避免残留按下或高亮。
     cancelMaximizeButtonPress();
     updateMaximizeButtonHover(false);
@@ -543,12 +553,12 @@ void FramelessWindow::updateMaximizedMargins(bool maximized, unsigned int dpi)
         if (!adjusted)
             return;
 
-        const qreal scale = windowDpi > 0
-                ? static_cast<qreal>(windowDpi) / 96.0
-                // 老系统无 GetDpiForWindow 且 WM_DPICHANGED 未给出 DPI 时，帧尺寸来自
-                // 按 System DPI 计算的 AdjustWindowRectEx，两者 DPI 空间不完全一致，
-                // 仅作近似回退。
-                : qMax<qreal>(1.0, m_owner->devicePixelRatioF());
+        // 系统 DPI 只用于计算物理边框厚度；物理像素换算成 Qt 逻辑像素必须用
+        // 窗口实际 DPR——QT_SCALE_FACTOR 或 Qt 5 未开启高 DPI 缩放时，DPR 与
+        // 系统 DPI/96 并不相等。老系统无 GetDpiForWindow 且 WM_DPICHANGED 未
+        // 给出 DPI 时，帧尺寸来自按 System DPI 计算的 AdjustWindowRectEx，
+        // 与窗口实际 DPI 不完全一致，仅作近似。
+        const qreal scale = m_owner->devicePixelRatioF();
         const QMargins frames(
             qRound(qAbs(static_cast<qreal>(frame.left)) / scale),
             qRound(qAbs(static_cast<qreal>(frame.top)) / scale),
@@ -616,13 +626,17 @@ bool FramelessWindow::canMaximize() const
     return m_resizable && m_aeroEnabled;
 }
 
-bool FramelessWindow::isMaximizeButtonPoint(const QPoint &globalPos) const
+bool FramelessWindow::isMaximizeButtonPoint(const QPoint &windowPos) const
 {
+    QWidget *owner = m_owner.data();
     QWidget *button = m_maximizeButton.data();
-    if (!button || !button->isVisible() || !button->isEnabled())
+    // 按钮不在宿主窗口内时无法用窗口坐标定位（setMaximizeButton 已警告），按未命中处理。
+    if (!owner || !button || !button->isVisible() || !button->isEnabled()
+            || button->window() != owner) {
         return false;
+    }
 
-    return button->rect().contains(button->mapFromGlobal(globalPos));
+    return button->rect().contains(button->mapFrom(owner, windowPos));
 }
 
 void FramelessWindow::updateMaximizeButtonHover(bool inside)
@@ -652,12 +666,12 @@ void FramelessWindow::pressMaximizeButton()
         button->setDown(true);
 }
 
-void FramelessWindow::finishMaximizeButtonPress(const QPoint &globalPos)
+void FramelessWindow::finishMaximizeButtonPress(const QPoint &windowPos)
 {
     m_maximizePressed = false;
 
     // 以本次消息自带的坐标判定松手位置：中间没有移动消息时也不会沿用旧悬停态。
-    updateMaximizeButtonHover(isMaximizeButtonPoint(globalPos));
+    updateMaximizeButtonHover(isMaximizeButtonPoint(windowPos));
     releaseMaximizeButton();
 
 #ifdef Q_OS_WIN
@@ -784,9 +798,8 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
     case WM_NCHITTEST: {
         // 用消息自带坐标而非 QCursor::pos()：触摸/笔输入时鼠标位置不反映
         // 实际触点，会导致命中测试错乱；GET_X_LPARAM 对多显示器负坐标同样正确。
-        // lParam 是物理像素，物理→逻辑的换算统一由 qtGlobalPos() 完成。
-        const QPoint globalPos = qtGlobalPos(m_owner, msg->lParam);
-        const QPoint localPos = m_owner->mapFromGlobal(globalPos);
+        // lParam 是屏幕物理像素，统一换算为窗口客户区的逻辑像素后再做命中。
+        const QPoint localPos = qtLocalPos(msg->hwnd, m_owner, msg->lParam);
         const QRect windowRect = m_owner->rect();
 
         if (m_resizable && !m_owner->isMaximized() && !m_owner->isFullScreen() &&
@@ -839,17 +852,18 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
 
         // 最大化按钮优先于标题栏判定：命中时交给系统，Win11 悬停即弹出贴靠布局。
         // 关闭可缩放或 Aero 后窗口不具备最大化语义，按普通客户区处理。
-        if (canMaximize() && isMaximizeButtonPoint(globalPos)) {
+        if (canMaximize() && isMaximizeButtonPoint(localPos)) {
             *result = HTMAXBUTTON;
             return true;
         }
 
         QWidget *titleBar = m_titleBar.data();
         // 隐藏的标题栏不参与命中：其 geometry 仍在原位，不能吞掉内容区的点击。
-        if (!titleBar || !titleBar->isVisible())
+        // 不在宿主窗口内的标题栏无法用窗口坐标定位（setTitleBar 已警告），按未命中处理。
+        if (!titleBar || !titleBar->isVisible() || titleBar->window() != m_owner.data())
             return false;
 
-        const QPoint titleBarPos = titleBar->mapFromGlobal(globalPos);
+        const QPoint titleBarPos = titleBar->mapFrom(m_owner.data(), localPos);
         if (!titleBar->rect().contains(titleBarPos))
             return false;
 
@@ -872,7 +886,8 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
             tracking.hwndTrack = msg->hwnd;
             m_ncMouseTracked = TrackMouseEvent(&tracking) != FALSE;
         }
-        updateMaximizeButtonHover(isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam)));
+        updateMaximizeButtonHover(isMaximizeButtonPoint(
+                                      qtLocalPos(msg->hwnd, m_owner, msg->lParam)));
         return false;
 
     case WM_MOUSEMOVE:
@@ -880,7 +895,7 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         // 需要继续跟踪指针是否回到按钮内，松手时才知道该不该算一次点击。
         if (m_maximizePressed) {
             updateMaximizeButtonHover(isMaximizeButtonPoint(
-                                          qtGlobalPosFromClient(msg->hwnd, m_owner, msg->lParam)));
+                                          qtLocalPosFromClient(m_owner, msg->lParam)));
             return false;
         }
         // 指针可能从非客户区按钮移入客户区，顺带清除残留的悬停态。
@@ -895,7 +910,7 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
 
     case WM_NCLBUTTONDOWN:
         if (msg->wParam == HTMAXBUTTON &&
-                isMaximizeButtonPoint(qtGlobalPos(m_owner, msg->lParam))) {
+                isMaximizeButtonPoint(qtLocalPos(msg->hwnd, m_owner, msg->lParam))) {
             // 吞掉消息：否则系统还会走一遍非客户区按钮的默认处理，与 click() 重复。
             // 但默认处理同时负责建立鼠标捕获，吞掉后必须自己补上。
             pressMaximizeButton();
@@ -909,7 +924,7 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         // 但仍落在按钮上，必须一并吞掉，否则会回到默认的非客户区按钮处理。
         if (msg->wParam == HTMAXBUTTON || m_maximizePressed) {
             if (m_maximizePressed)
-                finishMaximizeButtonPress(qtGlobalPos(m_owner, msg->lParam));
+                finishMaximizeButtonPress(qtLocalPos(msg->hwnd, m_owner, msg->lParam));
             return true;
         }
         return false;
@@ -918,7 +933,7 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         // 捕获后抬起会按客户区消息投递，两种消息入口都要接，否则指针在窗口内
         // 松手时会漏掉点击。
         if (m_maximizePressed) {
-            finishMaximizeButtonPress(qtGlobalPosFromClient(msg->hwnd, m_owner, msg->lParam));
+            finishMaximizeButtonPress(qtLocalPosFromClient(m_owner, msg->lParam));
             return true;
         }
         return false;
@@ -946,6 +961,12 @@ bool FramelessWindow::handleWindowsMessage(void *message, NativeEventResult *res
         if (m_owner->isMaximized() && !m_owner->isFullScreen()) {
             m_maximizedMarginsApplied = false;
             updateMaximizedMargins(true, HIWORD(msg->wParam));
+            // 本消息先于 Qt 的窗口过程处理，此刻 devicePixelRatioF() 还是旧值；
+            // 等 Qt 更新 DPR 与窗口几何后，再按新缩放重算一次边距。
+            QTimer::singleShot(0, this, [this]() {
+                if (m_owner && m_owner->isMaximized() && !m_owner->isFullScreen())
+                    updateMaximizedMargins(true);
+            });
         }
         return false;
 

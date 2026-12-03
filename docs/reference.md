@@ -211,10 +211,10 @@ CI 覆盖范围：MSVC 2022 + Qt 5.15 / 6.9，包含库、示例、ctest 与 qma
 ## 实现要点
 
 - `WM_NCCALCSIZE` 返回 0，让客户区等于窗口矩形，从而去掉系统边框。
-- `WM_NCHITTEST` 返回 `HTCAPTION` / `HTLEFT` 等命中码，把拖动、缩放和 `HTMAXBUTTON` 交给系统处理。
+- `WM_NCHITTEST` 返回 `HTCAPTION` / `HTLEFT` 等命中码，把拖动、缩放和 `HTMAXBUTTON` 交给系统处理。命中坐标先 `ScreenToClient` 转为客户区物理像素，再按窗口 DPR 换算为逻辑像素，混合缩放多屏下仍与控件几何一致。
 - DWM 扩展 1px 边框保留系统阴影；Win11 下关闭系统圆角，避免客户区直通窗口矩形时四角被裁。
 - 非客户区悬停通过 `TrackMouseEvent(TME_NONCLIENT)` 登记 `WM_NCMOUSELEAVE`，指针直接移出窗口时也能清除最大化按钮高亮。
-- 最大化时通过 `AdjustWindowRectExForDpi` 计算边框厚度，并补偿内容边距，避免内容越界被裁。
+- 最大化时通过 `AdjustWindowRectExForDpi` 计算物理边框厚度，再用窗口实际 DPR 折算为逻辑像素补偿内容边距，避免内容越界被裁。
 
 ## 相关文档
 

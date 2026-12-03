@@ -291,6 +291,44 @@ int main(int argc, char *argv[])
     app.processEvents();
     check("install lifetime drops helper", installedGuard.isNull() ? 1 : 0, 1);
 
+    // helper 析构期间不得再通知外部：宿主通常先 delete ui、再销毁成员 helper，
+    // 悬停信号若在此时发出，外部槽会访问已释放控件。制造悬停态后显式销毁
+    // helper，悬停信号计数必须保持不变。
+    QWidget *tearWindow = new QWidget;
+    tearWindow->setWindowFlags(tearWindow->windowFlags() | Qt::Window
+                               | Qt::FramelessWindowHint);
+    tearWindow->resize(300, 200);
+    auto *tearBar = new QWidget(tearWindow);
+    tearBar->setFixedHeight(32);
+    auto *tearMax = new QPushButton(tearBar);
+    tearMax->setFixedSize(28, 28);
+    auto *tearBarLayout = new QHBoxLayout(tearBar);
+    tearBarLayout->setContentsMargins(0, 0, 0, 0);
+    tearBarLayout->addStretch();
+    tearBarLayout->addWidget(tearMax);
+    auto *tearLayout = new QVBoxLayout(tearWindow);
+    tearLayout->setContentsMargins(0, 0, 0, 0);
+    tearLayout->addWidget(tearBar);
+    tearLayout->addStretch();
+
+    auto *tearHelper = new winframeless::FramelessWindow(tearWindow);
+    tearHelper->attach(tearBar, tearMax);
+
+    int tearHoverEvents = 0;
+    QObject::connect(tearHelper, &winframeless::FramelessWindow::maximizeButtonHoverChanged,
+                     tearWindow, [&tearHoverEvents](bool) { ++tearHoverEvents; });
+
+    tearWindow->show();
+    spinUntil([tearWindow]() { return tearWindow->internalWinId() != 0; });
+    const QPoint tearMaxPos = tearMax->mapTo(tearWindow, tearMax->rect().center());
+    SendMessage(reinterpret_cast<HWND>(tearWindow->winId()), WM_NCMOUSEMOVE,
+                HTMAXBUTTON, screenLParam(tearWindow, tearMaxPos));
+    check("destroy test hover", tearHoverEvents, 1);
+
+    delete tearHelper;
+    check("no hover signal on destroy", tearHoverEvents, 1);
+    delete tearWindow;
+
     // 已显示窗口：install() 必须 fail-closed，不改标志、不返回实例。
     QWidget visibleWindow;
     visibleWindow.setWindowFlags(visibleWindow.windowFlags() | Qt::Window);
